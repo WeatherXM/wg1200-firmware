@@ -1091,6 +1091,35 @@ static const char g_dashboard_html[] = R"html(
             font-size: 0.8rem;
             margin-top: 0.14rem;
             line-height: 1.35;
+            display: flex;
+            align-items: baseline;
+            min-width: 0;
+            white-space: nowrap;
+        }
+
+        /* Identity may ellipsize; the IP never does. */
+        .header-ident {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .header-sep {
+            flex-shrink: 0;
+            white-space: pre;
+        }
+
+        .header-ip {
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .sidebar-fw-version {
+            font-size: 0.66rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            margin-top: 0.1rem;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1112,13 +1141,22 @@ static const char g_dashboard_html[] = R"html(
             .header-title-block {
                 flex: 1 1 100%;
             }
-            .header-subtitle {
-                white-space: normal;
-                overflow: visible;
-                text-overflow: clip;
-            }
             .header-actions {
                 flex-wrap: wrap;
+            }
+        }
+
+        /* Below 900px: identity on line 1, IP on line 2. */
+        @media (max-width: 899px) {
+            .header-subtitle {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .header-ident {
+                max-width: 100%;
+            }
+            .header-sep {
+                display: none;
             }
         }
 
@@ -1194,6 +1232,23 @@ static const char g_dashboard_html[] = R"html(
             background-color: #f59e0b;
             border-radius: 50%;
             box-shadow: 0 0 6px #f59e0b;
+            margin-right: 2px;
+        }
+
+        .badge-live.state-idle {
+            background: var(--surface-hover);
+            color: var(--text-muted);
+            border: 1px solid var(--card-border);
+            padding: 0.2rem 0.6rem;
+        }
+
+        .badge-live.state-idle::before {
+            content: '';
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            background-color: var(--text-muted);
+            border-radius: 50%;
             margin-right: 2px;
         }
 
@@ -1446,6 +1501,61 @@ static const char g_dashboard_html[] = R"html(
             margin-bottom: 0.4rem;
             border-bottom: 1px solid var(--card-border);
             padding-bottom: 0.25rem;
+        }
+
+        /* Empty-state caption, moved over the uPlot plot area at runtime. */
+        .chart-empty-caption {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 0 1rem;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-weight: 600;
+            pointer-events: none;
+        }
+
+        .chart-empty-caption[hidden] {
+            display: none;
+        }
+
+        /* Narrow screens: code samples scroll inside their own box, long endpoint
+           paths and URLs wrap, and no row can push the page wider than the viewport. */
+        pre, code {
+            overflow-x: auto;
+            max-width: 100%;
+        }
+
+        #page-docs .api-card div {
+            min-width: 0;
+        }
+
+        #page-docs .api-card code {
+            overflow-wrap: anywhere;
+        }
+
+        #page-docs td, #page-docs th, #page-docs td code, #page-docs td a {
+            word-break: break-all;
+        }
+
+        #page-station select {
+            max-width: 100%;
+            min-width: 0;
+        }
+
+        @media (max-width: 576px) {
+            summary.wxm-disclosure-summary {
+                flex-wrap: wrap;
+            }
+        }
+
+        .wxm-setting-flash {
+            outline: 2px solid var(--accent-blue, #3481f4);
+            outline-offset: 4px;
+            border-radius: 10px;
         }
 
         /* Live Chart uPlot Layout Customization: Legend on the LEFT, full width chart */
@@ -2460,6 +2570,7 @@ static const char g_dashboard_html[] = R"html(
                 </div>
                 <div style="min-width: 0; flex: 1;">
                     <div id="sidebar-dev-name" class="sidebar-brand-title">WeatherXM WG1200</div>
+                    <div id="sidebar-fw-version" class="sidebar-fw-version" title="Firmware version"></div>
                 </div>
             </div>
 
@@ -2526,14 +2637,14 @@ static const char g_dashboard_html[] = R"html(
         <header>
             <div class="header-title-block">
                 <h1 id="header-page-title">Weather Dashboard</h1>
-                <p id="header-model-desc" class="header-subtitle">WeatherXM WG1200</p>
+                <p id="header-model-desc" class="header-subtitle"><span id="header-ident" class="header-ident">WeatherXM WG1200</span><span id="header-sep" class="header-sep" aria-hidden="true" hidden> · </span><span id="header-ip" class="header-ip"></span></p>
             </div>
             <div class="header-actions">
                 <button type="button" id="header-ai-btn" onclick="switchTab('ai')" title="Open AI &amp; Agents onboarding, OpenClaw, MCP, and Home Assistant setup">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
                     <span id="header-ai-btn-label">Connect AI Assistant &rarr;</span>
                 </button>
-                <div id="badge-sniffing" class="badge-sniffing" style="display: none;">Sniffer Active</div>
+                <div id="badge-sniffing" class="badge-sniffing" style="display: none;" title="The gateway is scanning for nearby weather stations">Listening for stations</div>
                 <div id="badge-live" class="badge-live state-healthy" style="display: none;" title="System Normal"></div>
                 <button type="button" id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleConsoleTheme()" aria-label="Switch between Dark and Light theme" title="Toggle Midnight Dark / Paper Light theme"></button>
                 <a class="wxm-header-logo" href="https://weatherxm.com" target="_blank" rel="noopener noreferrer" aria-label="WeatherXM website" title="Visit weatherxm.com">
@@ -2713,6 +2824,7 @@ static const char g_dashboard_html[] = R"html(
                     </h3>
                     <p style="color: var(--text-muted); margin-bottom: 0.5rem; font-size: 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;"><span>Weather station sensor values of last 15 min.</span><button type="button" class="btn-sm-ctrl" onclick="switchTab('history')">24h History &amp; Trends &rarr;</button></p>
                     <div id="chart-container" style="width: 100%; display: flex; justify-content: center; overflow-x: auto; padding: 0.2rem 0;"></div>
+                    <div id="chart-empty-caption" class="chart-empty-caption" role="status" hidden>Waiting for first readings from your station.</div>
                 </div>
             </div>
         </div>
@@ -3403,9 +3515,9 @@ static const char g_dashboard_html[] = R"html(
                             <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: none; font-weight: 400;">Gateway &amp; Station</span>
                         </div>
 
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin-bottom: 0.7rem;">
                             <div style="font-size: 0.8rem; color: var(--text-muted);">Region &amp; RF Profile</div>
-                            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; min-width: 0; max-width: 100%;">
                                 <select id="meshcore-gw-region" onchange="setRegion(this.value, this)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="868">EU 868 MHz</option>
                                     <option value="915">US 915 MHz</option>
@@ -4270,7 +4382,7 @@ static const char g_dashboard_html[] = R"html(
                     </div>
                 </div>
 
-                <div class="section-panel ux-card">
+                <div class="section-panel ux-card" id="ota-update-card">
                     <div class="ux-card-h">
                         <h2>Firmware &amp; OTA Updates</h2>
                         <span class="ux-pill info" id="sys-fw-pill">-</span>
@@ -4311,8 +4423,8 @@ static const char g_dashboard_html[] = R"html(
                     </div>
                     <div class="ux-row">
                         <div>
-                            <div style="font-weight: 600; color: var(--text-color);">WeatherXM Cloud</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);" id="mqtt-toggle-desc">Enable/Disable the upload of weather data to WeatherXM cloud infrastructure</div>
+                            <div style="font-weight: 600; color: var(--text-color);" id="mqtt-toggle-label">Share data with WeatherXM</div>
+                            <div style="font-size: 0.75rem; color: var(--text-muted);" id="mqtt-toggle-desc">Send your station's readings to WeatherXM. Required for rewards and the WeatherXM app.</div>
                         </div>
                         <label class="switch" id="mqtt-switch-label">
                             <input type="checkbox" id="mqtt-toggle-btn" onchange="toggleMqttBtn(this.checked)">
@@ -4938,7 +5050,7 @@ static const char g_dashboard_html[] = R"html(
                         <div style="font-weight: 600; font-size: 0.8rem; color: var(--text-color); margin-bottom: 0.4rem;">Example Request:</div>
                         <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3); border-radius: 8px; padding: 0.6rem 0.8rem; overflow-x: auto; margin-bottom: 0; gap: 1rem;">
                             <code style="font-size: 0.85rem; color: #e0e0e0; font-family: monospace; white-space: nowrap;">curl -X POST --data-binary @firmware.bin http://<span class="api-ip">192.168.1.100</span>/ota</code>
-                            <button style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text-muted); font-weight: 600; font-size: 0.75rem; padding: 0.3rem 0.75rem; border-radius: 6px; cursor: not-allowed; white-space: nowrap; margin-left: auto;" disabled>Use Settings Tab</button>
+                            <button type="button" id="docs-ota-settings-btn" onclick="wxmGoToSetting('system', 'ota-update-card')" title="Open System &amp; Display and jump to Firmware &amp; OTA Updates" style="background: rgba(187, 134, 252, 0.15); border: 1px solid rgba(187, 134, 252, 0.35); color: #bb86fc; font-weight: 600; font-size: 0.75rem; padding: 0.3rem 0.75rem; border-radius: 6px; cursor: pointer; transition: all 0.2s; white-space: nowrap; margin-left: auto;">Use Settings Tab &rarr;</button>
                         </div>
                     </div>
                 </div>
@@ -5437,20 +5549,98 @@ static const char g_dashboard_html[] = R"html(
             else fetch('/history').then(r => r.json()).then(d => { window.g_lastHistoryData = d; go(d); })
                 .catch(() => alert('Could not load history from the gateway.'));
         }
+        // ---- Station state: ONE derivation, read by every surface ----
+        // Header badge, health strip, weather hero, station card, sidebar pill and the
+        // pairing accordion all render from wxmStationState(); none of them re-derives
+        // "is the station OK" from raw /status flags.
+        const WXM_SHARE_LOCKED_MSG = "In WXM edition, data sharing is always on so your station keeps earning and stays visible in the app. You can turn it off in Open edition.";
+        const WXM_STATION_STATES = {
+            unpaired:      { header: 'No station',             pill: 'Unpaired', tone: 'idle' },
+            scanning:      { header: 'Listening for stations', pill: 'Scan',     tone: 'info' },
+            waiting:       { header: 'Waiting for station',    pill: 'Waiting',  tone: 'warn' },
+            live:          { header: 'Live',                   pill: 'Live',     tone: 'ok' },
+            uplink_paused: { header: 'Uplink paused',          pill: 'Paused',   tone: 'warn' },
+            mismatch:      { header: 'Check pairing',          pill: 'Check',    tone: 'warn' }
+        };
+        function wxmStationState(data) {
+            data = data || {};
+            const paired = !!data.is_paired;
+            const linkOk = paired && !!data.active_link;
+            const scanning = !!data.scan_active;
+            const hex = (id) => '0x' + (id >>> 0).toString(16).toUpperCase().padStart(8, '0');
+            const cloudMismatch = paired && !!data.cloud_ws_valid && data.cloud_ws_match === false && ((data.cloud_ws_id >>> 0) !== (data.paired_id >>> 0));
+            const uplinkPaused = paired && (data.pair_mode === 'off' || data.uplink_enabled === false);
+            // The firmware reports packet_reception = 0 whenever it has no reception window
+            // (ActivityStatus NONE after boot/pairing, or INACTIVE after a timeout). That 0 is
+            // "not measured", not "0 % received", so it is only a percentage while a link is up.
+            const rawPct = Number.isFinite(data.packet_reception) ? Math.max(0, Math.min(100, data.packet_reception)) : null;
+            const rxPct = linkOk ? rawPct : null;
+            let key, card;
+            if (scanning) {
+                key = 'scanning';
+                card = 'Scanning for stations';
+            } else if (!paired) {
+                key = 'unpaired';
+                card = 'Not paired · scan to pair';
+            } else if (uplinkPaused) {
+                key = 'uplink_paused';
+                card = 'Uplink paused · reading only';
+            } else if (cloudMismatch) {
+                key = 'mismatch';
+                card = 'Cloud assigns ' + hex(data.cloud_ws_id) + ', paired to ' + hex(data.paired_id);
+            } else if (linkOk) {
+                key = 'live';
+                card = 'Paired & live';
+            } else {
+                key = 'waiting';
+                card = (data.activity_status === 'INACTIVE') ? 'Paired · no recent packets' : 'Paired · waiting for first packet';
+            }
+            const def = WXM_STATION_STATES[key];
+            return {
+                key: key, header: def.header, pill: def.pill, tone: def.tone, card: card,
+                paired: paired, linkOk: linkOk, scanning: scanning, cloudMismatch: cloudMismatch,
+                uplinkPaused: uplinkPaused, rxPct: rxPct, lowRx: linkOk && rxPct != null && rxPct < 40,
+                // Pills only know ok / warn / (neutral).
+                pillCls: def.tone === 'ok' ? 'ok' : def.tone === 'warn' ? 'warn' : def.tone === 'info' ? 'info' : ''
+            };
+        }
+        function wxmOpenPairing() {
+            switchTab('station');
+            const panel = document.getElementById('advanced-pairing-panel');
+            if (!panel) return;
+            panel.open = true;
+            wxmScrollToEl(panel);
+        }
+        function wxmScrollToEl(el) {
+            if (!el) return;
+            const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            requestAnimationFrame(() => {
+                el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+                el.classList.add('wxm-setting-flash');
+                setTimeout(() => el.classList.remove('wxm-setting-flash'), 1800);
+            });
+        }
+        // Deep link from docs/help text to a setting: switch tab, then scroll to it.
+        function wxmGoToSetting(tabId, elId) {
+            switchTab(tabId);
+            wxmScrollToEl(document.getElementById(elId));
+        }
         function wxmSyncUx(data) {
             if (!data) return;
-            const paired = !!data.is_paired;
+            const st = wxmStationState(data);
+            window.g_stationState = st;
+            const paired = st.paired;
             const wifiOk = data.wifi_status === 'CONNECTED';
             const cloudOk = data.mqtt_status === 'CONNECTED';
-            const linkOk = !!data.active_link;
+            const linkOk = st.linkOk;
             const model = data.station_type ? ('WS' + data.station_type) : 'Station';
             const rs = (Array.isArray(data.recent_stations) ? data.recent_stations : []).find(s => s && s.id === data.paired_id) || null;
             const w = data.weather || {};
 
             // System Health Strip
-            const pct = Number.isFinite(data.packet_reception) ? Math.max(0, Math.min(100, data.packet_reception)) : null;
-            const lowRx = paired && linkOk && pct != null && pct < 40;
-            const cloudMismatch = paired && !!data.cloud_ws_valid && data.cloud_ws_match === false && ((data.cloud_ws_id >>> 0) !== (data.paired_id >>> 0));
+            const pct = st.rxPct;
+            const lowRx = st.lowRx;
+            const cloudMismatch = st.cloudMismatch;
             const pairedHex = paired ? stationHex(data.paired_id) : '-';
 
             wxmSet('hs-wifi', wifiOk ? (Number.isFinite(data.wifi_rssi) ? data.wifi_rssi + ' dBm' : 'Connected') : 'Offline');
@@ -5458,40 +5648,58 @@ static const char g_dashboard_html[] = R"html(
             wxmSet('hs-cloud', data.mqtt_disabled ? 'Disabled' : cloudOk ? 'Synced' : 'Offline');
             wxmCls('hs-cloud-dot', 'hs-d', data.mqtt_disabled ? 'warn' : cloudOk ? 'ok' : 'bad');
             const hsStationEl = wxmSet('hs-station', paired
-                ? (model + ' · ' + pairedHex + (rs && Number.isFinite(rs.rssi) ? ' (' + rs.rssi + ' dBm)' : '') + (linkOk ? '' : ' · waiting'))
+                ? (model + ' · ' + pairedHex + (rs && Number.isFinite(rs.rssi) ? ' (' + rs.rssi + ' dBm)' : '') + (st.key === 'live' ? '' : ' · ' + st.pill.toLowerCase()))
                 : (data.scan_active ? 'Scanning…' : 'Unpaired'));
             if (hsStationEl) hsStationEl.title = paired ? (model + ' ' + pairedHex + ' (Decimal: ' + (data.paired_id >>> 0) + ')') : '';
-            wxmCls('hs-station-dot', 'hs-d', paired ? ((linkOk && !lowRx && !cloudMismatch) ? 'ok' : 'warn') : 'warn');
+            wxmCls('hs-station-dot', 'hs-d', (st.key === 'live' && !lowRx) ? 'ok' : 'warn');
             wxmSyncAi();
-            const allOk = wifiOk && cloudOk && linkOk && !lowRx && !cloudMismatch;
+            // One overall status for both the health strip pill and the header badge.
+            // Network problems outrank the station state; otherwise the station state speaks.
             let hsAllText = 'All Systems Healthy';
             let hsAllState = 'ok';
+            let hsAllTitle = 'System Normal: Wi-Fi, Cloud & Station connected';
+            let hsAllIsStation = false;
             if (!wifiOk) {
                 hsAllText = 'No Wi-Fi';
                 hsAllState = 'bad';
+                hsAllTitle = 'Wi-Fi Disconnected';
             } else if (!cloudOk) {
                 hsAllText = data.mqtt_disabled ? 'Cloud Upload Off' : 'No Cloud Link';
                 hsAllState = data.mqtt_disabled ? 'warn' : 'bad';
-            } else if (!linkOk) {
-                hsAllText = 'No Station Link';
-                hsAllState = 'warn';
-            } else if (cloudMismatch && lowRx) {
-                hsAllText = 'Station Mismatch · Low RF';
-                hsAllState = 'warn';
-            } else if (cloudMismatch) {
-                hsAllText = 'Cloud / Local Mismatch';
-                hsAllState = 'warn';
+                hsAllTitle = data.mqtt_disabled ? 'Share data with WeatherXM is turned off' : 'WeatherXM Cloud Disconnected';
+            } else if (st.key !== 'live') {
+                hsAllText = st.header;
+                hsAllState = st.tone === 'warn' ? 'warn' : '';
+                hsAllTitle = st.card;
+                hsAllIsStation = true;
             } else if (lowRx) {
                 hsAllText = 'Low RF Reception (' + pct + '%)';
                 hsAllState = 'warn';
+                hsAllTitle = 'Fewer than 40% of expected station packets are being received';
             }
             wxmSet('hs-all', hsAllText);
             wxmCls('hs-all', 'ux-pill hs-all', hsAllState);
 
+            // Header: one badge per state. "Listening for stations" replaces the station
+            // badge only while a scan is actually running (never for passive sniff mode).
+            const badgeLive = document.getElementById('badge-live');
+            if (badgeLive) {
+                const cls = hsAllState === 'ok' ? 'state-healthy' : hsAllState === 'bad' ? 'state-error' : hsAllState === 'warn' ? 'state-warning' : 'state-idle';
+                badgeLive.className = 'badge-live ' + cls;
+                badgeLive.textContent = hsAllState === 'ok' ? '' : hsAllText;
+                badgeLive.title = hsAllTitle;
+                badgeLive.style.display = (hsAllIsStation && st.scanning) ? 'none' : 'inline-flex';
+            }
+            const badgeSniffing = document.getElementById('badge-sniffing');
+            if (badgeSniffing) {
+                badgeSniffing.textContent = WXM_STATION_STATES.scanning.header;
+                badgeSniffing.style.display = st.scanning ? 'inline-flex' : 'none';
+            }
+
             // Weather hero extras
             wxmSet('wx-hero-age', 'Live Weather' + (rs && Number.isFinite(rs.age_sec) ? ' · ' + wxmAge(rs.age_sec) : ''));
-            wxmSet('wx-hero-badge', linkOk ? 'Live RF ✓' : paired ? 'Waiting for packets' : 'No station');
-            wxmCls('wx-hero-badge', 'ux-pill', linkOk ? 'ok' : 'warn');
+            wxmSet('wx-hero-badge', st.header);
+            wxmCls('wx-hero-badge', 'ux-pill', st.pillCls);
             let dew = '-';
             if (w.has_weather && Number.isFinite(w.temp) && Number.isFinite(w.humidity) && typeof calcDewPointC === 'function') {
                 const isF = String(w.unit_temp || 'C').indexOf('F') >= 0;
@@ -5510,8 +5718,18 @@ static const char g_dashboard_html[] = R"html(
             wxmSet('st-hero-title', paired ? ('Outdoor Station ' + model) : 'No Outdoor Station Paired');
             const stHeroIdEl = wxmSet('st-hero-id', pairedHex);
             if (stHeroIdEl) stHeroIdEl.title = paired ? ('Decimal ID: ' + (data.paired_id >>> 0)) : '';
-            wxmSet('st-hero-link', paired ? (linkOk ? 'Paired & Live' : 'Paired · Waiting') : (data.scan_active ? 'Scanning' : 'Unpaired'));
-            wxmCls('st-hero-link', 'ux-pill', paired && linkOk ? 'ok' : 'warn');
+            const stLinkEl = wxmSet('st-hero-link', st.card);
+            wxmCls('st-hero-link', 'ux-pill', st.pillCls);
+            if (stLinkEl) {
+                // States the user can act on jump straight to the pairing controls.
+                const fixable = st.key === 'mismatch' || st.key === 'uplink_paused' || st.key === 'unpaired';
+                stLinkEl.style.cursor = fixable ? 'pointer' : '';
+                stLinkEl.title = fixable ? 'Open Change Station & Pairing Mode' : '';
+                stLinkEl.onclick = fixable ? wxmOpenPairing : null;
+                if (fixable) { stLinkEl.setAttribute('role', 'button'); stLinkEl.tabIndex = 0; }
+                else { stLinkEl.removeAttribute('role'); stLinkEl.removeAttribute('tabindex'); }
+                stLinkEl.onkeydown = fixable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); wxmOpenPairing(); } } : null;
+            }
             const ownSrc = document.getElementById('ownership-val');
             const ownEl = document.getElementById('st-hero-own');
             if (ownEl) {
@@ -5541,12 +5759,14 @@ static const char g_dashboard_html[] = R"html(
                 rb.title = can ? 'Arm a remote reboot, delivered on the station\'s next check-in' : 'Remote reboot is available for paired WS1300 stations';
             }
 
-            // RF Health
-            wxmSet('st-rf-pct', paired && pct != null ? pct + '%' : '-');
-            wxmCls('st-rf-pct', 'ux-pill', !paired || pct == null ? '' : pct >= 80 ? 'ok' : pct >= 40 ? 'warn' : 'bad');
+            // RF Health. pct is null until the firmware has a reception window, so a fresh
+            // boot or a silent station reads "—" instead of a red, unmeasured "0%".
+            const rfPctEl = wxmSet('st-rf-pct', pct != null ? pct + '%' : '—');
+            if (rfPctEl) rfPctEl.title = pct != null ? '' : (paired ? 'No reception measurement yet. It appears after the first packets from your station.' : 'Pair a station to measure reception.');
+            wxmCls('st-rf-pct', 'ux-pill', pct == null ? '' : pct >= 80 ? 'ok' : pct >= 40 ? 'warn' : 'bad');
             const bar = document.getElementById('st-rf-bar');
             if (bar) {
-                bar.style.width = (paired && pct != null ? pct : 0) + '%';
+                bar.style.width = (pct != null ? pct : 0) + '%';
                 bar.style.background = pct == null ? '' : pct >= 80 ? 'var(--accent-green-fg)' : pct >= 40 ? 'var(--accent-warn)' : 'var(--accent-red)';
             }
             wxmSet('st-rf-last', rs ? (last + (sig !== '-' ? ' · ' + rs.rssi + ' dBm' : '')) : '-');
@@ -5561,6 +5781,8 @@ static const char g_dashboard_html[] = R"html(
             if (data.fw_version) {
                 wxmSet('sys-fw-pill', 'v' + data.fw_version);
                 wxmSet('nav-fw-pill', 'v' + data.fw_version);
+                wxmSet('sidebar-fw-version', 'v' + data.fw_version);
+                wxmSet('drawer-fw-sub', 'Local Gateway Console · v' + data.fw_version);
             }
             const realIp = data.wifi_ip || window.location.host || '';
             wxmSet('sys-wifi-info', data.wifi_ssid ? (data.wifi_ssid + ' (' + data.wifi_rssi + ' dBm)') : 'Disconnected');
@@ -5691,22 +5913,22 @@ static const char g_dashboard_html[] = R"html(
                             mqttToggleBtn.disabled = false;
                             mqttToggleBtn.onclick = function(e) {
                                 e.preventDefault();
-                                alert("Disabling WeatherXM Cloud upload is only possible in OPEN edition.\n\nIn WXM edition, cloud publishing is permanently enabled to ensure data continuity.");
+                                alert(WXM_SHARE_LOCKED_MSG);
                                 mqttToggleBtn.checked = true;
                                 return false;
                             };
                             if (mqttSwitchLabel) {
-                                mqttSwitchLabel.title = "WeatherXM Cloud upload is locked ON in WXM edition (only possible in OPEN edition)";
+                                mqttSwitchLabel.title = WXM_SHARE_LOCKED_MSG;
                                 mqttSwitchLabel.style.opacity = "0.75";
                                 mqttSwitchLabel.style.cursor = "pointer";
                                 mqttSwitchLabel.onclick = function(e) {
                                     if (e.target !== mqttToggleBtn) {
-                                        alert("Disabling WeatherXM Cloud upload is only possible in OPEN edition.\n\nIn WXM edition, cloud publishing is permanently enabled to ensure data continuity.");
+                                        alert(WXM_SHARE_LOCKED_MSG);
                                     }
                                 };
                             }
                             const mqttDesc = document.getElementById('mqtt-toggle-desc');
-                            if (mqttDesc) mqttDesc.textContent = "Enable/Disable the upload of weather data to WeatherXM cloud infrastructure";
+                            if (mqttDesc) mqttDesc.textContent = "Send your station's readings to WeatherXM. Required for rewards and the WeatherXM app.";
                         } else {
                             mqttToggleBtn.disabled = false;
                             mqttToggleBtn.onclick = null;
@@ -5717,8 +5939,12 @@ static const char g_dashboard_html[] = R"html(
                                 mqttSwitchLabel.onclick = null;
                             }
                             mqttToggleBtn.checked = !data.mqtt_disabled;
+                            // Open edition: locked units still earn rewards while sharing is on;
+                            // unlocked units do not, so the rewards sentence is dropped for them.
                             const mqttDesc = document.getElementById('mqtt-toggle-desc');
-                            if (mqttDesc) mqttDesc.textContent = "Enable/Disable the upload of weather data to WeatherXM cloud infrastructure";
+                            if (mqttDesc) mqttDesc.textContent = data.is_unlocked
+                                ? "Send your station's readings to WeatherXM."
+                                : "Send your station's readings to WeatherXM. Required for rewards and the WeatherXM app.";
                         }
                     }
                     const wifiToggleBtn = document.getElementById('wifi-toggle-btn');
@@ -5894,36 +6120,6 @@ static const char g_dashboard_html[] = R"html(
                         hasPk: !!data.local_has_pubkey,
                         snSynth: !!data.local_sn_synthesized
                     };
-                    const badgeLive = document.getElementById('badge-live');
-                    if (badgeLive) {
-                        const isWifiOk = (data.wifi_status === 'CONNECTED');
-                        const isCloudOk = (data.mqtt_status === 'CONNECTED');
-                        const isStationOk = !!data.active_link;
-
-                        if (isWifiOk && isCloudOk && isStationOk) {
-                            badgeLive.className = 'badge-live state-healthy';
-                            badgeLive.textContent = '';
-                            badgeLive.title = 'System Normal: Wi-Fi, Cloud & Station connected';
-                            badgeLive.style.display = 'inline-flex';
-                        } else if (!isWifiOk) {
-                            badgeLive.className = 'badge-live state-error';
-                            badgeLive.textContent = 'No Wi-Fi';
-                            badgeLive.title = 'Wi-Fi Disconnected';
-                            badgeLive.style.display = 'inline-flex';
-                        } else if (!isCloudOk) {
-                            badgeLive.className = 'badge-live state-error';
-                            badgeLive.textContent = 'No Cloud Link';
-                            badgeLive.title = 'WeatherXM Cloud Disconnected';
-                            badgeLive.style.display = 'inline-flex';
-                        } else if (!isStationOk) {
-                            badgeLive.className = 'badge-live state-warning';
-                            badgeLive.textContent = 'No Station Link';
-                            badgeLive.title = 'No live weather station packets detected';
-                            badgeLive.style.display = 'inline-flex';
-                        } else {
-                            badgeLive.style.display = 'none';
-                        }
-                    }
                     const linkEl = document.getElementById('link-val');
                     const linkSubEl = document.getElementById('link-sub');
                     if (linkEl) {
@@ -6131,8 +6327,11 @@ static const char g_dashboard_html[] = R"html(
                         else if (actStr === 'ACTIVE_BAD_DATA') actStr = 'Bad Data';
                         else if (actStr === 'ACTIVE_LOW_RECEPTION') actStr = 'Low Reception';
                         else if (actStr === 'ACTIVE_BUSY') actStr = 'Busy';
+                        else if (actStr === 'INACTIVE') actStr = 'No recent packets';
+                        else if (actStr === 'NONE') actStr = 'Waiting for first packet';
+                        const rxNow = wxmStationState(data).rxPct;
                         loraSubEl.textContent = isPaired
-                            ? `Rx: ${data.packet_reception}% · ${actStr}`
+                            ? `Rx: ${rxNow != null ? rxNow + '%' : '—'} · ${actStr}`
                             : 'Rx: N/A';
                     }
 
@@ -6304,16 +6503,15 @@ static const char g_dashboard_html[] = R"html(
 
                     const stationPill = document.getElementById('nav-station-pill');
                     if (stationPill) {
-                        if (isPaired) {
-                            stationPill.textContent = data.active_link ? 'Online' : 'Waiting';
-                            stationPill.style.background = data.active_link ? 'rgba(30, 142, 90, 0.16)' : 'rgba(220, 154, 14, 0.16)';
-                            stationPill.style.color = data.active_link ? 'var(--accent-green-fg)' : 'var(--accent-warn)';
-                        } else if (data.scan_active) {
-                            stationPill.textContent = 'Scan';
+                        const navSt = wxmStationState(data);
+                        stationPill.textContent = navSt.pill;
+                        if (navSt.key === 'live') {
+                            stationPill.style.background = 'rgba(30, 142, 90, 0.16)';
+                            stationPill.style.color = 'var(--accent-green-fg)';
+                        } else if (navSt.key === 'scanning') {
                             stationPill.style.background = 'rgba(123, 90, 209, 0.18)';
                             stationPill.style.color = 'var(--wx-press)';
                         } else {
-                            stationPill.textContent = 'Unpaired';
                             stationPill.style.background = 'rgba(220, 154, 14, 0.16)';
                             stationPill.style.color = 'var(--accent-warn)';
                         }
@@ -6330,20 +6528,23 @@ static const char g_dashboard_html[] = R"html(
                         refreshAiDynamicSnippets();
                     }
 
-                    // Format header subtitle: WeatherXM WG1200 - [D1|D2 ]<edition> - v<fw> - IP: <ip>
+                    // Header subtitle: "WeatherXM WG1200 · [D1|D2 ·] <edition> · <ip>".
+                    // Identity and IP are separate spans so only the identity can ellipsize.
+                    // The firmware version lives in the tooltip, the sidebar and the System tab.
                     const headerDesc = document.getElementById('header-model-desc');
                     const editionLabel = (data.edition === 'open')
-                        ? (data.is_unlocked ? 'Open edition (unlocked)' : 'Open edition (locked)')
+                        ? (data.is_unlocked ? 'Open (unlocked)' : 'Open (locked)')
                         : 'WXM edition';
-                    const stationPrefix = isPaired ? (isWs1001 ? 'D1 ' : (isWs1300 ? 'D2 ' : '')) : '';
-                    const identityPart = `WeatherXM WG1200 - ${stationPrefix}${editionLabel}`;
-                    const headerParts = [identityPart];
-                    if (data.fw_version) headerParts.push(`v${data.fw_version}`);
-                    if (realIp) headerParts.push(`IP: ${realIp}`);
-                    const fullHeaderSubtitle = headerParts.join(' - ');
+                    const stationModel = isPaired ? (isWs1001 ? 'D1' : (isWs1300 ? 'D2' : '')) : '';
+                    const identityPart = ['WeatherXM WG1200', stationModel, editionLabel].filter(Boolean).join(' · ');
                     if (headerDesc) {
-                        headerDesc.textContent = fullHeaderSubtitle;
-                        headerDesc.title = fullHeaderSubtitle;
+                        const identEl = document.getElementById('header-ident');
+                        const sepEl = document.getElementById('header-sep');
+                        const ipEl = document.getElementById('header-ip');
+                        if (identEl) identEl.textContent = identityPart;
+                        if (ipEl) ipEl.textContent = realIp;
+                        if (sepEl) sepEl.hidden = !realIp;
+                        headerDesc.title = [identityPart, data.fw_version ? `v${data.fw_version}` : '', realIp].filter(Boolean).join(' · ');
                     }
                     document.title = `${data.dev_name ? data.dev_name + ' · ' : ''}${identityPart}`;
 
@@ -6360,12 +6561,6 @@ static const char g_dashboard_html[] = R"html(
                     const sniffToggle = document.getElementById('sniff-toggle');
                     if (sniffToggle) {
                         sniffToggle.checked = !!data.sniff_mode;
-                    }
-
-                    // Update header sniffing badge status
-                    const badgeSniffing = document.getElementById('badge-sniffing');
-                    if (badgeSniffing) {
-                        badgeSniffing.style.display = !!data.sniff_mode ? 'inline-block' : 'none';
                     }
 
                     // Show current listening channel & frequency
@@ -6475,10 +6670,11 @@ static const char g_dashboard_html[] = R"html(
                                 ? '1px solid rgba(76, 175, 80, 0.2)'
                                 : '1px solid rgba(255, 183, 77, 0.25)';
                         } else if (pairState === 'off') {
-                            badge.textContent = 'UPLINK OFF';
-                            badge.style.background = 'rgba(255, 65, 108, 0.1)';
-                            badge.style.color = '#ff416c';
-                            badge.style.border = '1px solid rgba(255, 65, 108, 0.2)';
+                            // Same name and amber tone as the header and station card.
+                            badge.textContent = WXM_STATION_STATES.uplink_paused.header;
+                            badge.style.background = 'rgba(255, 183, 77, 0.1)';
+                            badge.style.color = '#ffb74d';
+                            badge.style.border = '1px solid rgba(255, 183, 77, 0.25)';
                         } else if (pairState === 'local') {
                             badge.textContent = 'LOCAL TARGET';
                             badge.style.background = 'rgba(0, 210, 255, 0.1)';
@@ -6517,13 +6713,23 @@ static const char g_dashboard_html[] = R"html(
                     // Distinguish an enabled pipeline from an actually verified link.
                     const uplinkBadge = document.getElementById('uplink-badge');
                     if (uplinkBadge) {
-                        if (data.uplink_active) {
-                            uplinkBadge.textContent = 'uplink active';
+                        // One badge per state: when the mode badge already says it all
+                        // (uplink paused, or a scan in progress) the status badge is hidden.
+                        const accSt = wxmStationState(data);
+                        const modeSaysIt = pairState === 'off' || pairState === 'auto' || accSt.key === 'uplink_paused' || accSt.key === 'scanning';
+                        uplinkBadge.style.display = modeSaysIt ? 'none' : '';
+                        if (!modeSaysIt && accSt.key !== 'live' && accSt.key !== 'waiting') {
+                            uplinkBadge.textContent = accSt.header;
+                            uplinkBadge.style.background = 'rgba(255, 183, 77, 0.1)';
+                            uplinkBadge.style.color = '#ffb74d';
+                            uplinkBadge.style.border = '1px solid rgba(255, 183, 77, 0.25)';
+                        } else if (data.uplink_active) {
+                            uplinkBadge.textContent = accSt.header;
                             uplinkBadge.style.background = 'rgba(76, 175, 80, 0.1)';
                             uplinkBadge.style.color = '#4caf50';
                             uplinkBadge.style.border = '1px solid rgba(76, 175, 80, 0.2)';
                         } else if (data.uplink_enabled) {
-                            uplinkBadge.textContent = 'uplink waiting for station data';
+                            uplinkBadge.textContent = accSt.header;
                             uplinkBadge.style.background = 'rgba(255, 183, 77, 0.1)';
                             uplinkBadge.style.color = '#ffb74d';
                             uplinkBadge.style.border = '1px solid rgba(255, 183, 77, 0.25)';
@@ -6539,7 +6745,7 @@ static const char g_dashboard_html[] = R"html(
                     const modeCaption = document.getElementById('pair-mode-caption');
                     if (modeCaption) {
                         if (pairState === 'off') {
-                            modeCaption.textContent = `Uplink is disabled. The ${data.active_source || 'selected'} target remains saved for later.`;
+                            modeCaption.textContent = `Uplink is paused. The ${data.active_source || 'selected'} target remains saved for later.`;
                         } else if (pairState === 'cloud') {
                             modeCaption.textContent = data.cloud_profile_ready
                                 ? 'The radio targets the cached cloud assignment. The local profile is preserved.'
@@ -8584,7 +8790,7 @@ static const char g_dashboard_html[] = R"html(
 
         function toggleMqttBtn(enable) {
             if (g_edition !== 'open' && !enable) {
-                alert("Disabling WeatherXM Cloud upload is only possible in OPEN edition.\n\nIn WXM edition, cloud publishing is permanently enabled to ensure data continuity.");
+                alert(WXM_SHARE_LOCKED_MSG);
                 const btn = document.getElementById('mqtt-toggle-btn');
                 if (btn) btn.checked = true;
                 return;
@@ -8601,7 +8807,7 @@ static const char g_dashboard_html[] = R"html(
                     updateStats();
                 })
                 .catch(err => {
-                    alert(`Failed to update WeatherXM Cloud state: ${err.message}`);
+                    alert(`Failed to update data sharing: ${err.message}`);
                     updateStats();
                 });
         }
@@ -11984,19 +12190,21 @@ rest_command:
             const pressDec = (uPress === 'inHg') ? 2 : 1;
             const precipDec = (uPrecip === 'in') ? 2 : 1;
 
-            const defaultRaw = {
-                time: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].map(h => Math.floor(Date.now()/1000) - (24 - h)*3600),
-                temp: [15.5, 15.0, 14.8, 14.2, 13.8, 13.5, 13.2, 14.0, 15.2, 17.0, 18.5, 20.0, 21.5, 22.0, 22.2, 21.8, 20.5, 19.2, 18.0, 17.2, 16.8, 16.5, 16.0, 15.8],
-                wind_speed: [2.5, 2.8, 3.0, 2.4, 2.0, 1.8, 2.2, 3.5, 4.0, 4.8, 5.5, 6.0, 6.2, 5.8, 5.0, 4.5, 4.2, 3.8, 3.2, 2.8, 2.5, 2.2, 2.0, 2.4],
-                wind_dir: [180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 320, 330, 340, 350, 360, 10, 20, 30, 40, 50],
-                wind_gust: [4.5, 5.0, 5.5, 4.8, 3.8, 3.5, 4.0, 6.2, 7.5, 8.8, 9.8, 11.0, 11.5, 10.5, 9.2, 8.0, 7.8, 6.8, 5.8, 5.2, 4.8, 4.2, 3.8, 4.5],
-                humidity: [85, 88, 90, 92, 95, 96, 94, 88, 80, 72, 65, 58, 52, 50, 48, 52, 58, 65, 72, 78, 82, 84, 85, 86],
-                pressure: [1012.5, 1012.2, 1011.8, 1011.5, 1011.0, 1010.8, 1011.2, 1011.5, 1012.0, 1012.5, 1012.8, 1013.2, 1013.5, 1013.2, 1012.8, 1012.5, 1012.2, 1012.5, 1012.8, 1013.0, 1013.2, 1013.5, 1013.8, 1013.5],
-                solar_rad: [0, 0, 0, 0, 0, 0, 50, 150, 300, 500, 650, 800, 900, 850, 750, 600, 450, 250, 100, 10, 0, 0, 0, 0],
-                precip_rate: [0, 0, 0, 0.5, 1.2, 2.5, 1.8, 0.8, 0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-            };
-
-            const src = (liveData && liveData.time && liveData.time.length > 0) ? liveData : defaultRaw;
+            // No sample data, ever. With no readings yet the chart keeps its real time
+            // window and every series is null: uPlot draws axes and no curves. Null, not
+            // zero - 0 °C / 0 m/s / 0 mm are real readings and would report false weather.
+            const hasLive = !!(liveData && Array.isArray(liveData.time) && liveData.time.length > 0);
+            let src = liveData;
+            if (!hasLive) {
+                const nowSec = Math.floor(Date.now() / 1000);
+                const emptyTime = [];
+                for (let t = nowSec - 15 * 60; t <= nowSec; t += 60) emptyTime.push(t);
+                const nulls = () => emptyTime.map(() => null);
+                src = {
+                    time: emptyTime, temp: nulls(), wind_speed: nulls(), wind_dir: nulls(), wind_gust: nulls(),
+                    humidity: nulls(), pressure: nulls(), solar_rad: nulls(), precip_rate: nulls()
+                };
+            }
             const finalData = [
                 src.time,
                 convertArr(src.temp, convertTempFromC, 1),
@@ -12157,6 +12365,13 @@ rest_command:
                 uplotInstance.setData(finalData);
             } else {
                 uplotInstance = new uPlot(opts, finalData, container);
+            }
+
+            // Centre the empty-state caption on the plot area itself (not the legend).
+            const emptyCap = document.getElementById('chart-empty-caption');
+            if (emptyCap) {
+                if (uplotInstance.over && emptyCap.parentNode !== uplotInstance.over) uplotInstance.over.appendChild(emptyCap);
+                emptyCap.hidden = hasLive;
             }
         }
 
