@@ -24,6 +24,7 @@
 #include "ws/include/ws_data.h"
 #include "ws/include/ws_handler.h"
 #include "ws/include/remote_observation_queue.h"
+#include "ws/include/ai_appliance.h"
 #include "tb_json.h"
 #include "wifi.h"
 #include "datetime_rtc.h"
@@ -241,7 +242,7 @@ void unlock_ota()
 ******************************************************************************/
 void start(void *param)
 {
-	ESP_LOGW(TAG, "Submitting data");
+	ESP_LOGD(TAG, "Submitting data");
 
 	// Task already running
 	if(_submit_task_handle != NULL)
@@ -387,7 +388,7 @@ void submit_ws_data()
 
 	if(agg_items_count < 1)
 	{
-		ESP_LOGW(TAG, "No WS data to submit.");
+		ESP_LOGD(TAG, "No WS data to submit.");
 		return;
 	}
 
@@ -1025,7 +1026,11 @@ RetResult handle_ota()
 		return RET_ERROR;
 	}
 	struct OtaLockGuard {
-		~OtaLockGuard() { unlock_ota(); }
+		OtaLockGuard() { AiAppliance::set_ota_active(true); }
+		~OtaLockGuard() {
+			AiAppliance::set_ota_active(false);
+			unlock_ota();
+		}
 	} ota_lock_guard;
 
 	//
@@ -1514,7 +1519,7 @@ RetResult handle_remote_settings()
 	}
 	else
 	{
-		ESP_LOGW(TAG, "No %s key.", RS_KEY_WS_MODEL);
+		ESP_LOGD(TAG, "No %s key.", RS_KEY_WS_MODEL);
 	}
 
 	// Ws Freq
@@ -1548,7 +1553,7 @@ RetResult handle_remote_settings()
 	}
 	else
 	{
-		ESP_LOGW(TAG, "No %s key.", RS_KEY_WS_FREQ_NAME);
+		ESP_LOGD(TAG, "No %s key.", RS_KEY_WS_FREQ_NAME);
 	}
 
 	if(shared_attr.containsKey(RS_KEY_WS_PUBKEY))
@@ -1651,7 +1656,8 @@ RetResult handle_remote_settings()
 					continue;
 				}
 				uint32_t cloud_id = 0;
-				if(parse_cloud_station_id(shared_attr[key], &cloud_id) && cloud_id > 0 && cloud_id != UINT32_MAX)
+				bool parsed_ok = parse_cloud_station_id(shared_attr[key], &cloud_id);
+				if(parsed_ok && cloud_id > 0 && cloud_id != UINT32_MAX)
 				{
 					if(Settings::get_cloud_ws_type() == WsType::WS_TYPE_NONE)
 					{
@@ -1671,14 +1677,22 @@ RetResult handle_remote_settings()
 					cloud_identity_parsed = true;
 					break;
 				}
-				ESP_LOGE(TAG, "Invalid cloud station ID in key %s", key);
+				const char *raw_str = shared_attr[key].is<const char*>() ? shared_attr[key].as<const char*>() : nullptr;
+				if(shared_attr[key].isNull() || (raw_str != nullptr && raw_str[0] == '\0') || (parsed_ok && (cloud_id == 0 || cloud_id == UINT32_MAX)))
+				{
+					ESP_LOGD(TAG, "Cloud station ID key %s is unset", key);
+				}
+				else
+				{
+					ESP_LOGW(TAG, "Invalid cloud station ID in key %s", key);
+				}
 			}
 		}
 	}
 
 	if(!cloud_identity_parsed)
 	{
-		ESP_LOGW(TAG, "No valid cloud station identity received; preserving cached assignment");
+		ESP_LOGI(TAG, "No valid cloud station identity received; preserving cached assignment");
 	}
 	else if(WsHandler::get_pair_state() != WsHandler::PairState::PAIRED &&
 	        !WsHandler::is_scan_active() &&
@@ -1937,7 +1951,7 @@ void submit_logs()
 		return;
 	}
 
-	ESP_LOGW(TAG, "Submitting logs");
+	ESP_LOGD(TAG, "Submitting logs");
 
 	Log::Entry entry = {};
 
@@ -1967,7 +1981,7 @@ void submit_logs()
 ******************************************************************************/
 void submit_task(void *param)
 {
-	ESP_LOGW(TAG, "Submit task");
+	ESP_LOGD(TAG, "Submit task");
 
 	// char msg[40] = "";
 	// snprintf(msg, sizeof(msg), "Test log msg: %d", (int)(Utils::get_tick_ms() / 1000));
@@ -2013,8 +2027,11 @@ void submit_task(void *param)
 		submit_client_attr();
 		SoftWatchdog::feed(&_swd_handle);
 
-		// Confirm boot healthy once connected to ThingsBoard and before shipping logs
-		BootGuard::mark_healthy();
+		// Confirm boot healthy once connected to ThingsBoard after 90s settle window and before shipping logs
+		if(Utils::get_tick_sec() >= 90)
+		{
+			BootGuard::mark_healthy();
+		}
 
 		// Submit logs
 		submit_logs();

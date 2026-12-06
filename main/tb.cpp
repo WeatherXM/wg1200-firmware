@@ -142,19 +142,22 @@ RetResult init()
 		Credentials::get_ds_ctx(), 
 		(unsigned long)Credentials::get_dev_cert_length());
 	if (Credentials::get_ds_ctx() == NULL) {
+#ifndef CONFIG_WXM_PRODUCTION_BURN_EFUSES
 		static uint8_t *priv_key_buf = NULL;
 		static size_t priv_key_len = 0;
-		if (priv_key_buf == NULL) {
+		if (priv_key_buf == NULL && cfg.credentials.authentication.certificate != NULL) {
 			if (Credentials::load_private_key_raw_from_nvs(&priv_key_buf, &priv_key_len) != RET_OK) {
 				ESP_LOGE(TAG, "Failed to load virtual private key from NVS");
 			}
 		}
-		if (priv_key_buf != NULL) {
+		if (priv_key_buf != NULL && cfg.credentials.authentication.certificate != NULL) {
 			cfg.credentials.authentication.key = (const char *) priv_key_buf;
 			cfg.credentials.authentication.key_len = priv_key_len;
 			cfg.credentials.authentication.ds_data = NULL;
 			ESP_LOGI(TAG, "Using software private key from NVS (length: %zu)", priv_key_len);
-		} else {
+		} else
+#endif
+		{
 			cfg.credentials.authentication.key = NULL;
 			cfg.credentials.authentication.ds_data = NULL;
 			// Safe fallback to prevent ESP_ERR_INVALID_STATE (0x0103) assertion crash in esp-tls
@@ -162,10 +165,14 @@ RetResult init()
 			cfg.credentials.authentication.certificate_len = 0;
 			ESP_LOGE(TAG, "No software private key or DS context available! Mutual auth disabled to avoid ESP_ERR_INVALID_STATE.");
 		}
-	} else {
+	} else if (cfg.credentials.authentication.certificate != NULL) {
 		cfg.credentials.authentication.key = NULL;
 		cfg.credentials.authentication.ds_data = (void *) Credentials::get_ds_ctx();
 		ESP_LOGI(TAG, "Using hardware Digital Signature (DS) context");
+	} else {
+		cfg.credentials.authentication.key = NULL;
+		cfg.credentials.authentication.ds_data = NULL;
+		ESP_LOGE(TAG, "DS context present without client certificate! Mutual auth disabled to avoid ESP_ERR_INVALID_STATE.");
 	}
 	cfg.network.reconnect_timeout_ms = 10000;
 
@@ -391,7 +398,7 @@ RetResult await_response(MqttResponse *out, u32 timeout)
 		return RET_ERROR;
 	}
 
-	ESP_LOGW(TAG, "Waiting on %s", _mqtt_resp.topic);
+	ESP_LOGD(TAG, "Waiting on %s", _mqtt_resp.topic);
 
 	u32 notifyValue = 0;
 	BaseType_t ret = xTaskNotifyWait(0, ULONG_MAX, &notifyValue, pdMS_TO_TICKS(timeout));
@@ -454,7 +461,7 @@ RetResult wait_response(const char *topic, MqttResponse *out, u32 timeout)
 
 	// Wait for message to arrive
 	// Could possibly take timeout + timouet if mutex took too long to be acquired
-	ESP_LOGW(TAG, "Waiting on %s", topic);
+	ESP_LOGD(TAG, "Waiting on %s", topic);
 	u32 notifyValue = 0;
 	BaseType_t ret = xTaskNotifyWait(0, ULONG_MAX, &notifyValue, pdMS_TO_TICKS(timeout));
 	_resp_state = ResponseState::RESP_STATE_IDLE;
@@ -538,9 +545,13 @@ void mqtt_ev_handler(void *args, esp_event_base_t base, int32_t event_id, void *
 		break;
 	case MQTT_EVENT_CONNECTED:
 		ESP_LOGW(TAG, "Connection SUCCESS");
-		// Reaching Thingsboard proves the firmware is functional: clear the
-		// boot guard crash counter and report any pending OTA rollback record
-		BootGuard::mark_healthy();
+		// Only mark boot healthy from MQTT reconnects once the gateway has survived
+		// the initial post-boot telemetry/radio settle window (90s); initial boot health
+		// is confirmed by Submit::submit_task() after 90s or BootGuard's 600s timer.
+		if(Utils::get_tick_sec() >= 90)
+		{
+			BootGuard::mark_healthy();
+		}
 		// TODO: Buff lock in log may introduce waiting in default loop
 		Log::log(Log::Code::TB_CONNECTED);
 		if(get_sec_since_status_change() != 0) // first time connecting

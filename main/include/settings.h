@@ -4,6 +4,7 @@
 #include "struct.h"
 #include "nvs.h"
 #include "log.h"
+#include "open_edition.h"
 #include "ws/include/ws_handler.h"
 #include "ws/include/ws_base.h"
 #include "ws/include/adaptive_publish.h"
@@ -36,6 +37,8 @@ namespace Settings
 	{
 #if defined(CONFIG_GATEWAY_EDITION_OPEN)
 		return Edition::OPEN;
+#elif defined(ESP_PLATFORM)
+		return wxm_is_open_edition_mode() ? Edition::OPEN : Edition::WXM;
 #else
 		return Edition::WXM;
 #endif

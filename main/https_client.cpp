@@ -43,7 +43,7 @@ const uint16_t HTTP_REQ_QUEUE_TIMEOUT_MS = 100;
 static const char TAG[] = "HttpsClient";
 
 /** Response body buffer */
-static char _res_body_buff[HTTPS_CLIENT_RESPONSE_SIZE] = {0};
+EXT_RAM_BSS_ATTR static char _res_body_buff[HTTPS_CLIENT_RESPONSE_SIZE];
 
 /** Request timeout constant */
 const uint16_t REQ_TIMEOUT_MS = 5000;
@@ -113,7 +113,7 @@ void init()
 	_http_req_queue  = xQueueCreate(HTTP_REQ_QUEUE_SIZE, sizeof(HttpsClient::Req));
 
 	_task_handle = xTaskCreateStaticPinnedToCore(https_client_task, HTTPS_CLIENT_TASK_NAME, sizeof(_task_stack), NULL,
-											HTTPS_CLIENT_TASK_TASK_PRIORITY, _task_stack, &_task_buff, 1);
+											HTTPS_CLIENT_TASK_TASK_PRIORITY, _task_stack, &_task_buff, tskNO_AFFINITY);
 }
 
 /******************************************************************************

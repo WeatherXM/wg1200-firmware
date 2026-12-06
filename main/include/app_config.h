@@ -1,7 +1,7 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 
-#define APP_VERSION_BASE "0.8.39"
+#define APP_VERSION_BASE "0.9.1"
 
 
 #if __has_include("build_version.h")
@@ -60,7 +60,7 @@ const char DNS_FALLBACK_ADDRESS[] = "8.8.8.8";
 // Default settings
 //
 /** Default settings to use when keys not yet set */
-const Settings::Data DEFAULT_SETTINGS
+inline constexpr Settings::Data DEFAULT_SETTINGS
 {
 	.freq_region = WsFreqRegion::WS_FREQ_REGION_EU868,
 	.temp_unit = TempUnit::TEMP_UNIT_C,

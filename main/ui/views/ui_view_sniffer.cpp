@@ -5,6 +5,7 @@
 #include "wifi.h"
 #include "ws/include/ws_data.h"
 #include "ws/include/ws_handler.h"
+#include "ws/include/ai_appliance.h"
 
 
 namespace UiViewSniffer
@@ -85,6 +86,30 @@ View &View::create(lv_obj_t *parent)
 		.align(LV_ALIGN_TOP_MID, 0, 0);
 
 	_view_context = this;
+
+	// AI Assistant Quick Action pill button in the top status bar area
+	// Hidden when AI bridges are disabled so stock fleet UX stays completely untouched.
+	_btn_ai_quick = lv_btn_create(_self_lv_obj);
+	lv_obj_set_size(_btn_ai_quick, 40, 22);
+	lv_obj_align(_btn_ai_quick, LV_ALIGN_TOP_RIGHT, -110, 4);
+	lv_obj_set_style_bg_color(_btn_ai_quick, lv_color_hex(0x0284C7), 0);
+	lv_obj_set_style_bg_opa(_btn_ai_quick, LV_OPA_80, 0);
+	lv_obj_set_style_border_color(_btn_ai_quick, lv_color_hex(0x38BDF8), 0);
+	lv_obj_set_style_border_width(_btn_ai_quick, 1, 0);
+	lv_obj_set_style_radius(_btn_ai_quick, 11, 0);
+	lv_obj_set_style_pad_all(_btn_ai_quick, 0, 0);
+	lv_obj_add_event_cb(_btn_ai_quick, [](lv_event_t *e) {
+		if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+			AiAppliance::open_quick_action_drawer();
+		}
+	}, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *lbl_ai = lv_label_create(_btn_ai_quick);
+	lv_label_set_text(lbl_ai, "AI");
+	lv_obj_set_style_text_color(lbl_ai, lv_color_hex(0xFFFFFF), 0);
+	lv_obj_center(lbl_ai);
+	if (!AiAppliance::is_active()) {
+		lv_obj_add_flag(_btn_ai_quick, LV_OBJ_FLAG_HIDDEN);
+	}
 
 	_layer_popups = lv_obj_create(_self_lv_obj); // Keep it safe. That's the top-most layer of the sniffer view!
 	lv_obj_remove_style_all(_layer_popups);
@@ -601,6 +626,29 @@ void View::empty_ws_status()
 lv_obj_t * View::get_popups_layer()
 {
 	return _layer_popups;
+}
+
+void View::update_ai_button_visibility(bool visible)
+{
+	if(_btn_ai_quick != nullptr)
+	{
+		if(visible)
+		{
+			lv_obj_clear_flag(_btn_ai_quick, LV_OBJ_FLAG_HIDDEN);
+		}
+		else
+		{
+			lv_obj_add_flag(_btn_ai_quick, LV_OBJ_FLAG_HIDDEN);
+		}
+	}
+}
+
+void sync_ai_button_visibility()
+{
+	if(_view_context != NULL)
+	{
+		_view_context->update_ai_button_visibility(AiAppliance::is_active());
+	}
 }
 
 View &View::realign_children()

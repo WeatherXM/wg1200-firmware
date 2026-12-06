@@ -32,6 +32,7 @@
 #include "ws/include/ws_fields.h"
 #include "weather_logger.h"
 #include "ws/include/ws_gps.h"
+#include "ws/include/ai_appliance.h"
 #include "public_api.h"
 #include "https_client.h"
 
@@ -110,6 +111,7 @@ EXT_RAM_BSS_ATTR UiViewAlert::View _view_alert_sd_op;
 
 /** Timer to save last on screen tab*/
 TimerHandle_t _timer_last_tab = NULL;
+static volatile uint16_t _cached_active_tab = 0;
 
 //
 // Local functions
@@ -152,8 +154,7 @@ void tab_changed_cb(lv_event_t *event)
 	lv_event_code_t  event_code = lv_event_get_code(event);
 	if(event_code == LV_EVENT_VALUE_CHANGED)
 	{
-		//UiViewSniffer::View* view_sniffer = (UiViewSniffer::View*)ctx;
-		//ESP_LOGW(TAG, "Tab changed: %d", view_sniffer->_tabview_main.get_active_tab_index());		
+		_cached_active_tab = _view_sniffer._tabview_main.get_active_tab_index();
 		xTimerStart(_timer_last_tab, (TickType_t)0);
 	}
 }
@@ -879,7 +880,7 @@ void init()
 												UI_UPDATE_TASK_PRIORITY, _update_task_stack, &_ui_update_task_buff, 1);
 
 	_timer_last_tab = xTimerCreate( NULL, pdMS_TO_TICKS(UI_LAST_TAB_SAVE_SEC*1000), pdFALSE, ( void * ) 0, []( TimerHandle_t xTimer ){
-		uint16_t last_tab = _view_sniffer._tabview_main.get_active_tab_index();
+		uint16_t last_tab = _cached_active_tab;
 		if(last_tab != 0)
 		{
 			Settings::set_last_tab(last_tab);
@@ -1353,6 +1354,18 @@ void set_ws_field_pack(WsFields::FieldPack* field_pack)
 		memcpy(&_last_valid_ws_pack, field_pack, sizeof(WsFields::FieldPack));
 		_ws_content_presentable = true;
 		_last_valid_ws_data_ticks_ts_sec = Utils::get_tick_sec();
+
+		if (AiAppliance::is_active()) {
+			float gust_ms = NAN, precip_mmh = NAN, press_hpa = NAN;
+			WsFields::get_field_val_from_pack(field_pack, WsFields::FieldType::WEATHER_WIND_GUST, NULL, &gust_ms);
+			if (WsFields::get_field_val_from_pack(field_pack, WsFields::FieldType::WEATHER_PRECIP_RATE, NULL, &precip_mmh) != WsCommon::RetRes::OK) {
+				precip_mmh = WsData::get_precip_rate();
+			}
+			if (WsFields::get_field_val_from_pack(field_pack, WsFields::FieldType::WEATHER_PRESSURE, NULL, &press_hpa) != WsCommon::RetRes::OK) {
+				press_hpa = Pressure::get_latest_val();
+			}
+			AiAppliance::on_weather_observation(gust_ms, precip_mmh, press_hpa);
+		}
 	}
 }
 

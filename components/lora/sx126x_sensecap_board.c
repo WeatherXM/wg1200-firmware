@@ -6,8 +6,10 @@
 #include "driver/i2c.h"
 #include "driver/gpio.h"
 #include <string.h>
+#include "esp_attr.h"
 #include "esp_log.h"
 
+#include "bsp_board.h"
 #include "bsp_i2c.h"
 #include "timer.h"
 //#define SX126X_SPI_DBUG 
@@ -70,9 +72,9 @@ static void expander_io_int(void* arg)
             // printf("lora irq:%d\n", g_lora_irq_time);
 
             if( SX126xGetDio1PinState()) { // Only handle DIO1 interrupt
-                xSemaphoreTake(radio_mutex, portMAX_DELAY);
+                xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
                 mode = SX126xGetOperatingMode();
-                xSemaphoreGive(radio_mutex);
+                xSemaphoreGiveRecursive(radio_mutex);
                 if( mode !=  MODE_SLEEP ) { // Filter out sleep mode interrupts
                     (g_dioIrq) (0); //handle irq
                 }
@@ -80,6 +82,11 @@ static void expander_io_int(void* arg)
         }
     }
 }
+
+// Pre-allocated internal DMA bounce buffers (protected by radio_mutex) so SX1262
+// SPI transactions from PSRAM task stacks never call heap_caps_malloc(MALLOC_CAP_DMA).
+static DMA_ATTR uint8_t s_lora_dma_tx[264];
+static DMA_ATTR uint8_t s_lora_dma_rx[264];
 
 static bool spi_write_byte(uint8_t* data_in, size_t DataLength )
 {
@@ -91,14 +98,28 @@ static bool spi_write_byte(uint8_t* data_in, size_t DataLength )
     printf("\r\n");
 #endif
 
-	spi_transaction_t SPITransaction;
+	if ( DataLength == 0 || data_in == NULL ) {
+		return true;
+	}
 
-	if ( DataLength > 0 ) {
-		memset( &SPITransaction, 0, sizeof( spi_transaction_t ) );
-		SPITransaction.length = DataLength * 8;
-		SPITransaction.tx_buffer = data_in;
-		SPITransaction.rx_buffer = NULL;
-		spi_device_transmit( SpiHandle, &SPITransaction );
+	spi_transaction_t SPITransaction;
+	memset( &SPITransaction, 0, sizeof( spi_transaction_t ) );
+	SPITransaction.length = DataLength * 8;
+
+	if ( DataLength <= 4 ) {
+		SPITransaction.flags = SPI_TRANS_USE_TXDATA;
+		memcpy( SPITransaction.tx_data, data_in, DataLength );
+	} else {
+		size_t xfer_len = ( DataLength <= sizeof( s_lora_dma_tx ) ) ? DataLength : sizeof( s_lora_dma_tx );
+		SPITransaction.length = xfer_len * 8;
+		memcpy( s_lora_dma_tx, data_in, xfer_len );
+		SPITransaction.tx_buffer = s_lora_dma_tx;
+	}
+
+	esp_err_t err = spi_device_transmit( SpiHandle, &SPITransaction );
+	if ( err != ESP_OK ) {
+		ESP_LOGE( TAG, "spi_write_byte failed (len=%u, err=0x%x)", (unsigned)DataLength, (unsigned)err );
+		return false;
 	}
 
 	return true;
@@ -106,14 +127,35 @@ static bool spi_write_byte(uint8_t* data_in, size_t DataLength )
 
 static bool spi_read_byte(uint8_t* data_out, size_t DataLength )
 {
-	spi_transaction_t SPITransaction;
+	if ( DataLength == 0 || data_out == NULL ) {
+		return true;
+	}
 
-	if ( DataLength > 0 ) {
-		memset( &SPITransaction, 0, sizeof( spi_transaction_t ) );
-		SPITransaction.length = DataLength * 8;
-		SPITransaction.tx_buffer = NULL;
-		SPITransaction.rx_buffer = data_out;
-		spi_device_transmit( SpiHandle, &SPITransaction );
+	spi_transaction_t SPITransaction;
+	memset( &SPITransaction, 0, sizeof( spi_transaction_t ) );
+	SPITransaction.length = DataLength * 8;
+
+	if ( DataLength <= 4 ) {
+		SPITransaction.flags = SPI_TRANS_USE_RXDATA;
+		esp_err_t err = spi_device_transmit( SpiHandle, &SPITransaction );
+		if ( err != ESP_OK ) {
+			memset( data_out, 0, DataLength );
+			ESP_LOGE( TAG, "spi_read_byte failed (len=%u, err=0x%x)", (unsigned)DataLength, (unsigned)err );
+			return false;
+		}
+		memcpy( data_out, SPITransaction.rx_data, DataLength );
+	} else {
+		size_t xfer_len = ( DataLength <= sizeof( s_lora_dma_rx ) ) ? DataLength : sizeof( s_lora_dma_rx );
+		SPITransaction.length = xfer_len * 8;
+		memset( s_lora_dma_rx, 0, xfer_len );
+		SPITransaction.rx_buffer = s_lora_dma_rx;
+		esp_err_t err = spi_device_transmit( SpiHandle, &SPITransaction );
+		if ( err != ESP_OK ) {
+			memset( data_out, 0, DataLength );
+			ESP_LOGE( TAG, "spi_read_byte failed (len=%u, err=0x%x)", (unsigned)DataLength, (unsigned)err );
+			return false;
+		}
+		memcpy( data_out, s_lora_dma_rx, xfer_len );
 	}
 
 #ifdef SX126X_SPI_DBUG
@@ -128,14 +170,50 @@ static bool spi_read_byte(uint8_t* data_out, size_t DataLength )
 
 static uint8_t spi_transfer(uint8_t* data_in, uint8_t* data_out, size_t DataLength)
 {
-	spi_transaction_t SPITransaction;
+	if ( DataLength == 0 ) {
+		return true;
+	}
 
-	if ( DataLength > 0 ) {
-		memset( &SPITransaction, 0, sizeof( spi_transaction_t ) );
-		SPITransaction.length = DataLength * 8;
-		SPITransaction.tx_buffer = data_in;
-		SPITransaction.rx_buffer = data_out;
-		spi_device_transmit( SpiHandle, &SPITransaction );
+	spi_transaction_t SPITransaction;
+	memset( &SPITransaction, 0, sizeof( spi_transaction_t ) );
+	SPITransaction.length = DataLength * 8;
+
+	if ( DataLength <= 4 ) {
+		SPITransaction.flags = SPI_TRANS_USE_TXDATA | SPI_TRANS_USE_RXDATA;
+		if ( data_in != NULL ) {
+			memcpy( SPITransaction.tx_data, data_in, DataLength );
+		}
+		esp_err_t err = spi_device_transmit( SpiHandle, &SPITransaction );
+		if ( err != ESP_OK ) {
+			if ( data_out != NULL ) {
+				memset( data_out, 0, DataLength );
+			}
+			ESP_LOGE( TAG, "spi_transfer failed (len=%u, err=0x%x)", (unsigned)DataLength, (unsigned)err );
+			return false;
+		}
+		if ( data_out != NULL ) {
+			memcpy( data_out, SPITransaction.rx_data, DataLength );
+		}
+	} else {
+		size_t xfer_len = ( DataLength <= sizeof( s_lora_dma_tx ) ) ? DataLength : sizeof( s_lora_dma_tx );
+		SPITransaction.length = xfer_len * 8;
+		if ( data_in != NULL ) {
+			memcpy( s_lora_dma_tx, data_in, xfer_len );
+			SPITransaction.tx_buffer = s_lora_dma_tx;
+		}
+		memset( s_lora_dma_rx, 0, xfer_len );
+		SPITransaction.rx_buffer = s_lora_dma_rx;
+		esp_err_t err = spi_device_transmit( SpiHandle, &SPITransaction );
+		if ( err != ESP_OK ) {
+			if ( data_out != NULL ) {
+				memset( data_out, 0, DataLength );
+			}
+			ESP_LOGE( TAG, "spi_transfer failed (len=%u, err=0x%x)", (unsigned)DataLength, (unsigned)err );
+			return false;
+		}
+		if ( data_out != NULL ) {
+			memcpy( data_out, s_lora_dma_rx, xfer_len );
+		}
 	}
 
 #ifdef SX126X_SPI_DBUG
@@ -160,6 +238,7 @@ static void sx1262_nss_set(bool level) {
         p_io_expander->set_level(EXPANDER_IO_RADIO_NSS, 1);
         p_io_expander->set_level(EXPANDER_IO_SD_CS, 0);
     }
+    bsp_sdcard_invalidate_cs_cache();
 }
 
 void SX126xIoInit( void )
@@ -171,6 +250,7 @@ void SX126xIoInit( void )
     p_io_expander->set_direction(EXPANDER_IO_RADIO_DIO_1, 0); //input
     p_io_expander->set_level(EXPANDER_IO_SD_CS, 0);         // Select SD card by default
     p_io_expander->set_direction(EXPANDER_IO_SD_CS, 1);      // output
+    bsp_sdcard_invalidate_cs_cache();
 }
 
 
@@ -188,7 +268,7 @@ void bsp_sx126x_init(void)
 
     p_io_expander = brd->io_expander_ops;
 
-    radio_mutex =xSemaphoreCreateMutex();
+    radio_mutex = xSemaphoreCreateRecursiveMutex();
 
 
     esp_err_t ret;
@@ -339,14 +419,14 @@ void SX126xWaitOnBusy( void )
 
 void SX126xWakeup( void )
 {
-    xSemaphoreTake(radio_mutex, portMAX_DELAY);
+    xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     sx1262_nss_set(0);
     uint8_t tx_buf[2];
     tx_buf[0] = RADIO_GET_STATUS;
     tx_buf[1] = 0x00;
     spi_write_byte(( uint8_t *)tx_buf, sizeof(tx_buf));
     sx1262_nss_set(1);
-    xSemaphoreGive(radio_mutex);
+    xSemaphoreGiveRecursive(radio_mutex);
 
     SX126xWaitOnBusy( );
     SX126xSetOperatingMode( MODE_STDBY_RC );
@@ -357,7 +437,7 @@ void SX126xWriteCommand( RadioCommands_t command, uint8_t *buffer, uint16_t size
 {
     SX126xCheckDeviceReady( );
 
-    xSemaphoreTake(radio_mutex, portMAX_DELAY);
+    xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     if(  command == RADIO_SET_SLEEP) {
         // Update mode in advance to prevent interrupts from being triggered when the device is sleeping
         SX126xSetOperatingMode( MODE_SLEEP ); 
@@ -366,7 +446,7 @@ void SX126xWriteCommand( RadioCommands_t command, uint8_t *buffer, uint16_t size
     spi_write_byte(( uint8_t *)&command, 1);
     spi_write_byte( buffer, size);
     sx1262_nss_set(1);
-    xSemaphoreGive(radio_mutex);
+    xSemaphoreGiveRecursive(radio_mutex);
 
     if( command != RADIO_SET_SLEEP )
     {
@@ -380,14 +460,14 @@ uint8_t SX126xReadCommand( RadioCommands_t command, uint8_t *buffer, uint16_t si
 
     SX126xCheckDeviceReady( );
 
-    xSemaphoreTake(radio_mutex, portMAX_DELAY);
+    xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     sx1262_nss_set(0);
     spi_write_byte(( uint8_t *)&command, 1);
     uint8_t data = 0x00;
     spi_transfer(&data, &status, 1);
     spi_read_byte(buffer, size);
     sx1262_nss_set(1);
-    xSemaphoreGive(radio_mutex);
+    xSemaphoreGiveRecursive(radio_mutex);
 
     SX126xWaitOnBusy( );
 
@@ -398,7 +478,7 @@ void SX126xWriteRegisters( uint16_t address, uint8_t *buffer, uint16_t size )
 {
     SX126xCheckDeviceReady( );
 
-    xSemaphoreTake(radio_mutex, portMAX_DELAY);
+    xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     sx1262_nss_set(0);
     uint8_t tx_buf[3];
     tx_buf[0] = RADIO_WRITE_REGISTER;
@@ -407,7 +487,7 @@ void SX126xWriteRegisters( uint16_t address, uint8_t *buffer, uint16_t size )
     spi_write_byte(( uint8_t *)tx_buf, 3);
     spi_write_byte( buffer, size);
     sx1262_nss_set(1);
-    xSemaphoreGive(radio_mutex);
+    xSemaphoreGiveRecursive(radio_mutex);
 
     SX126xWaitOnBusy( );
 }
@@ -421,7 +501,7 @@ void SX126xReadRegisters( uint16_t address, uint8_t *buffer, uint16_t size )
 {
     SX126xCheckDeviceReady( );
 
-    xSemaphoreTake(radio_mutex, portMAX_DELAY);
+    xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     sx1262_nss_set(0);
     uint8_t tx_buf[4];
     tx_buf[0] = RADIO_READ_REGISTER;
@@ -431,7 +511,7 @@ void SX126xReadRegisters( uint16_t address, uint8_t *buffer, uint16_t size )
     spi_write_byte(( uint8_t *)tx_buf, 4);
     spi_read_byte(buffer, size);
     sx1262_nss_set(1);
-    xSemaphoreGive(radio_mutex);
+    xSemaphoreGiveRecursive(radio_mutex);
 
     SX126xWaitOnBusy( );
 }
@@ -447,7 +527,7 @@ void SX126xWriteBuffer( uint8_t offset, uint8_t *buffer, uint8_t size )
 {
     SX126xCheckDeviceReady( );
 
-    xSemaphoreTake(radio_mutex, portMAX_DELAY);
+    xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     sx1262_nss_set(0);
     uint8_t tx_buf[2];
     tx_buf[0] = RADIO_WRITE_BUFFER;
@@ -455,7 +535,7 @@ void SX126xWriteBuffer( uint8_t offset, uint8_t *buffer, uint8_t size )
     spi_write_byte(( uint8_t *)tx_buf, sizeof(tx_buf));
     spi_write_byte( buffer, size);
     sx1262_nss_set(1);
-    xSemaphoreGive(radio_mutex);
+    xSemaphoreGiveRecursive(radio_mutex);
 
     SX126xWaitOnBusy( );
 }
@@ -464,7 +544,7 @@ void SX126xReadBuffer( uint8_t offset, uint8_t *buffer, uint8_t size )
 {
     SX126xCheckDeviceReady( );
 
-    xSemaphoreTake(radio_mutex, portMAX_DELAY);
+    xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     sx1262_nss_set(0);
     uint8_t tx_buf[3];
     tx_buf[0] = RADIO_READ_BUFFER;
@@ -474,7 +554,7 @@ void SX126xReadBuffer( uint8_t offset, uint8_t *buffer, uint8_t size )
     spi_read_byte(buffer, size);
 
     sx1262_nss_set(1);
-    xSemaphoreGive(radio_mutex);
+    xSemaphoreGiveRecursive(radio_mutex);
     
     SX126xWaitOnBusy( );
 }
@@ -539,13 +619,13 @@ uint32_t SX126xGetDio1PinState( void )
 
 void bsp_spi_lock(void) {
     if (radio_mutex != NULL) {
-        xSemaphoreTake(radio_mutex, portMAX_DELAY);
+        xSemaphoreTakeRecursive(radio_mutex, portMAX_DELAY);
     }
 }
 
 void bsp_spi_unlock(void) {
     if (radio_mutex != NULL) {
-        xSemaphoreGive(radio_mutex);
+        xSemaphoreGiveRecursive(radio_mutex);
     }
 }
 

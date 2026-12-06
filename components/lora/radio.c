@@ -1366,7 +1366,7 @@ void RadioIrqProcess( void )
             }
             else
             {
-                uint8_t size;
+                uint8_t size = 0;
 
                 if( RxContinuous == false )
                 {

@@ -260,7 +260,7 @@ RetResult append_telemetry_signature(char *input, StaticJsonDocument<TB_JSON_DOC
 	//
 	// Sign base64 of packet
 	//
-	ESP_LOGW(TAG, "Size of b64 buff: %d, result; %d, input: %d", strlen(b64_buff), b64_res_len, strlen(input));
+	ESP_LOGD(TAG, "Size of b64 buff: %d, result: %d, input: %d", strlen(b64_buff), b64_res_len, strlen(input));
 	uint8_t sig_buff[DEVICE_SIG_BUFF_SIZE];
 	RetResult ret = Utils::device_sign((uint8_t*)b64_buff, strlen(b64_buff), sig_buff, sizeof(sig_buff));
 	if(ret != RET_OK)

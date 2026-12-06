@@ -2,6 +2,33 @@
 
 All notable changes to the WG1200 firmware to support D1, D2 and future screenless gateway (**WG1400**) running in conjunction with MeshCore KISS modem firmware.
 
+## [0.9.1] - 2026-11-27
+
+### Added & Unified — Open Edition Unlock Bootloader, Runtime `KEY5` Mode Detection, Virtual eFuse Lab & Live QEMU LCD + Web Server Console
+- **Open Edition Signed Unlock Bootloader & Host/Factory Tooling (`unlock_bootloader/`, `tools/wxm_unlock_*.py`, `tools/update_wg1200_bootloader.py`):**
+  - Unified the standalone Secure Boot V2 unlock-aware 2nd-stage bootloader (`unlock_bootloader`, `<= 0xC000`), ROM RSA-3072-PSS device-bound token verification (`0x1E000`/`0x1F000`), one-time `esp_secure_cert` erase + one-way `EFUSE_BLK_KEY5` (`BLK9`) `"WXUL"` marker commit, and IRAM loader link-placement gate (`verify_bootloader_map.py`).
+  - Added the Virtual eFuse lab build (`unlock_bootloader_virtual_efuse`), production isolation check (`verify_virtual_efuse_isolation.py`), Espressif QEMU ROM SBv2 unlock regression (`qemu_unlock_test.py`), and hardened `wxm_unlock_factory.py` (`best_effort_reset` on inspect-only exit and pre-flight errors) and `update_wg1200_bootloader.py` / `wxm_unlock_phase0_check.py` (`~/.platformio` + `~/.platformio_wg1200` discovery and `.resolve()` artifact paths).
+- **1-App-Firmware / 2-Bootloaders / 2-Runtime-Modes Helper (`open_edition.h`, `open_edition.cpp`, `settings.h`):**
+  - Added `wxm_is_open_edition_mode()` checking runtime ESP32-S3 `EFUSE_BLK_KEY5 != 0` (failing closed to WXM mode on stock locked units and read errors) and wired `Settings::get_edition()` / `Settings::is_open_edition()` so a single `v0.9.1` firmware image supports both locked WXM fleet gateways and unlocked Open Edition gateways.
+- **QEMU 480x480 TFT LCD + Live `v0.9.1` Web Server Console (`qemu_ui/`, `tools/run_wg1200_qemu_ui.py`):**
+  - Wired the production `v0.9.1` HTTP Web Server Console (`main/ws/web_server.cpp`, `dashboard_html_gz.h`, `uPlot`, `/status`, `/history`, `/live_trends`, `/api/v1/*`, `/api/v1/ai/*`, `/llms.txt`, `/SKILL.md`) over QEMU `openeth` alongside the 480x480 virtual RGB LCD and added `--web-port` / `--web-views` automated browser screenshot capture to `tools/run_wg1200_qemu_ui.py`.
+
+## [0.9.0] - 2026-11-13
+
+### Added & Hardened — AI Appliance (`esp-openclaw-node` + Cloud MCP/OpenAPI Bridge + Home Assistant LAN API), ESP32-S3 DMA/SPI3/Stack Hardening & `v0.6.2` Fleet Migration Safety
+- **Three-Layer AI Appliance & Smart-Home Integration (`ai_appliance.h`, `ai_appliance.cpp`, `esp-openclaw-node`, `web_server.cpp`, `ui_view_sniffer.cpp`, `state_sniffer.cpp`):**
+  - Integrated native `esp-openclaw-node` (Ed25519 device identity, saved-session reconnect, `node.event` telemetry & touch events, and 12 registered hardware commands) alongside an outbound NAT-free Layer 2 Cloud Bridge WebSocket (`wss://esp.weatherxm.com/ws/device`) with 6-digit LCD pairing for Remote MCP (Claude, Cursor) and OpenAPI 3.1 Actions (ChatGPT, Gemini).
+  - Added Home Assistant / LAN REST endpoints (`/api/v1/weather`, `/api/v1/weather/history`, `/api/v1/display/{image,card,ask,ask_status,clear}`, `/api/v1/buzzer`, `/api/v1/lan/{discover,fetch,camera_snapshot}`, `/api/v1/ai/{config,quick_action,cloud_pair}`) with `httpd_req_async_handler_begin` non-blocking touch prompt waiting, strict active-STA local-subnet SSRF protection, redirect blocking on LAN proxy calls, and same-origin protection on `/api/v1/ai/config` and `/api/v1/ai/cloud_pair`.
+  - Added 480x480 RGB565 PSRAM image overlay decoding (ESP32-S3 ROM `tjpgd`), alert cards, 1-to-4 button interactive touch prompts, PCA9535 `IO1_5` passive buzzer patterns (protected by a recursive I2C mutex in `tca9535.c`), autonomous weather threshold alerts, and zero-overhead idle gating (`AiAppliance::is_active()`) when unconfigured.
+- **ESP32-S3 Internal DMA SRAM, Stack, `SPI3_HOST` Concurrency, TLS Root CA & Automated HIL QA Gate (`sdkconfig.wg1200_release`, `adaptive_publish.h`, `app_config.h`, `web_server.cpp`, `https_client.cpp`, `sx126x_sensecap_board.c`, `bsp_sdcard.c`, `timer.c`, `wxm.pem`, `tools/wg1200_qa_gate.py`):**
+  - Reclaimed >25 KB of internal DMA-capable SRAM (`free_dma_bytes` raised to ~34 KB steady-state, zero drift over 20h soak) by tightening `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048` / `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=49152`, enabling SPIRAM-backed NVS/LittleFS caches, converting header lookup/default structs (`default_policy()`, `DEFAULT_SETTINGS`) to `constexpr`/`inline constexpr`, and moving large static/handler scratch buffers to PSRAM (`EXT_RAM_BSS_ATTR` / `MALLOC_CAP_SPIRAM`) enforced at compile time via `-Werror=frame-larger-than=2048`.
+  - Synchronized shared `SPI3_HOST` & `EXPANDER_IO_SD_CS` across SX1262 LoRa (`SPI_TRANS_USE_TXDATA`/`RXDATA` + `DMA_ATTR` bounce buffers + `bsp_sdcard_invalidate_cs_cache()`) and microSD (`bsp_spi_lock()`), converted LoRa `TimerEvent_t` from blocking `Tmr Svc` FreeRTOS timers to `esp_timer`, and unpinned `https_client_task` (`tskNO_AFFINITY`) to prevent Core 1 `IDLE1` watchdog contention during software P-384 ECDSA handshakes.
+  - Fixed a 1-character Base64 corruption in `ISRG Root X1` (`main/certs/wxm.pem`), quieted false-alarm `rs_ws_id` `ESP_LOGE` and routine 20s `Submit`/`TB`/`TBJson` `ESP_LOGW` traces, and added the 6-stage static + HIL torture gate (`tools/wg1200_qa_gate.py`), `AGENTS.md` / `CLAUDE.md` policies, and `wxm-auto-tester` Tier 3 release sign-off.
+- **`v0.6.2 -> v0.9.0` Production Fleet Safety, Rollback & Flash Headroom (`boot_guard.cpp`, `tb.cpp`, `submit.cpp`, `credentials.cpp`, `env.release.h`, `web_server.cpp`, `sdkconfig.wg1200_release`, `pre_actions.py`):**
+  - Updated `BootGuard::try_rollback()` to fall back to the `factory` partition (`0x20000`) when `ota_1` is unpopulated (`factory -> ota_0` first-time OTA from `v0.6.2`), and gated `BootGuard::mark_healthy()` at `MQTT_EVENT_CONNECTED` until `>= 90s` uptime so early post-connect crashes still roll back cleanly.
+  - Cleared residual hardcoded fallback Wi-Fi credentials in `env.release.h` (`WIFI_DEFAULT_SSID`/`PASS` = `""`), guarded virtual software credential generation in `credentials.cpp` behind `#ifndef CONFIG_WXM_PRODUCTION_BURN_EFUSES`, and ensured all AI NVS writes execute exclusively on an internal DRAM task stack (`ai_sup`) with a 6-second post-Wi-Fi settle window and automatic teardown during Cloud/Web OTA (`AiAppliance::set_ota_active(true)`).
+  - Eliminated the duplicate uncompressed `g_dashboard_html` `.rodata` copy in `web_server.cpp` (serving `g_dashboard_html_gz` directly), freeing ~584 KB of Flash and ~584 KB of PSRAM and restoring >800 KB of OTA partition safety margin below the `4,128,768` B Secure Boot V2 limit.
+
 ## [0.8.39] - 2026-10-26
 
 ### Fixed & Improved — Pairing Persistence, Clear Local NVS, Ownership Status Consistency & Multi-Gateway Diagnostics
@@ -37,17 +64,8 @@ All notable changes to the WG1200 firmware to support D1, D2 and future screenle
 - **Station Credential Indicators & LoRa Packet Log Filters (`web_server.cpp`, `mesh_frame.h`, `ws_handler.cpp`, `dashboard_html_gz.h`):**
   - Extended `/status` with `local_has_pubkey`, `cloud_has_pubkey`, `local_sn_synthesized`, and `cloud_sn_synthesized` fields, and added visual credential indicators (`✔ Present`, `⚠ Missing (unverified)`, `Synthesized (CHx hint)`, `⚠ REPAIR NEEDED`) and human-readable fallback phase labels (`Waiting for Local Station`, `Waiting for Cloud Station`, `Manual Target (Locked)`, etc.) to the Web UI.
   - Added `WS1001` and `WS1300` model filter buttons to the Web UI LoRa Packet Log panel, fixed `log_packet()` in `ws_handler.cpp` so sniffed frames record their station model (`WS1300`/`WS1001`) instead of `"FOREIGN"`, and tightened `MeshFrame::try_parse_meshtastic()` (`mesh_frame.h`) so random FSK/LoRa bytes with `portnum == 0` or `> 512` are not misclassified as Meshtastic frames.
-- **Web Console AI Prompt & `/llms.txt` Enrichment (`web_server.cpp`, `dashboard_html_gz.h`):**
-  - Fixed clipboard copy fallback for HTTP contexts in the Web Console AI / Home Assistant modal, generalized the AI prompt, and enriched `/llms.txt` documentation.
 
-## [0.8.37] - 2026-10-22
-
-### Highlights & Summary of New Features (v0.8.28 – v0.8.37)
-- **Interactive Historical Weather Trends & Hourly Wind Ribbon (`v0.8.31`, `v0.8.33`):** Overhauled the 24-hour **Historical Weather Trends** dashboard and the **SD Card CSV Viewer (`/sd/view`)** with glassmorphic chart cards, speed-weighted circular vector mean **Hourly Prevailing Wind Direction Ribbons**, **Feels Like** & **Dew Point** series, cumulative + rate dual-axis precipitation charts, color-coded summary badges (`Min / Avg / Max`, `Peak Gust`, `Prevailing Wind`, `3h Pressure Trend`, `Total Rain & Wet Time`), single-line tabular legends, and synchronized crosshairs & drag-to-zoom across all four charts.
-- **Bidirectional LCD ↔ Web UI Display Units Sync (`v0.8.29`, `v0.8.32`):** Added live two-way synchronization of measurement units (`°C`/`°F`, `m/s`/`km/h`/`mph`/`ft/s`/`bft`/`kn`, `mm`/`in`, `hPa`/`mmHg`/`inHg`) between the WG1200 touchscreen LCD and the local Web UI (`POST /set_units`, `GET/POST /api/v1/units`), automatically rescaling live LCD sparklines, dashboard cards, historical charts, and the SD CSV viewer in real time.
-- **Zero-Wear `RTC_NOINIT_ATTR` Retention & Flash / NVS Wear Protection (`v0.8.29`, `v0.8.34`, `v0.8.37`):** Moved primary retention of daily rainfall baselines and daily min/max weather extremes into CRC32-protected `RTC_NOINIT_ATTR` SRAM with 24-hour SD CSV boot hydration and throttled 6-hour / midnight NVS checkpoints, added delta-only `Settings::commit_safe()` NVS writes, retained active LCD tab selection in `RTC_NOINIT_ATTR`, deduplicated `BootGuard` and station ownership NVS writes, and guarded PSRAM-stacked tasks from triggering flash cache operations—reducing routine NVS flash wear by >98%.
-- **Safe microSD Eject / Mount, Hardware Auto-Remount & SPI Reliability (`v0.8.28`–`v0.8.30`, `v0.8.35`, `v0.8.36`):** Added Web UI (`POST /sd/eject`, `POST /sd/mount`) and LCD alert controls for safe microSD removal with automatic hardware insertion detection (`EXPANDER_IO_SD_DET`) and remounting, raw SPI Sector 0 / MBR / FAT VBR pre-inspection to flag unformatted/unusable cards without triggering `esp_vfs_select` panics, hardened SPI bus isolation and `ACMD41` recovery with command-level diagnostics (`/sd/diagnose`), and added capacity-based dynamic formatting ETA (`~4.2s/GB`) with animated progress tracking.
-- **OTA Mutual Exclusion, Wi-Fi / DNS Hardening & Internal DRAM Headroom (`v0.8.28`, `v0.8.37`):** Added a shared FreeRTOS mutex coordinating Cloud and Web UI OTA updates with continuous `SoftWatchdog` feeding and partition identity checks, moved `dns_resolve_task` and `sd_writer_task` stacks to PSRAM (`EXT_RAM_BSS_ATTR`) to free internal DRAM for TLS/Wi-Fi, expanded the Wi-Fi manager queue depth, upgraded `espressif/mqtt` (`~1.1.0`) and `joltwallet/littlefs` (`~1.22.3`), modernized ESP-IDF 6.0 Kconfig symbols, and reduced RF station discovery scan dwell times (~48 min down to ~11 min).
+## [0.8.37] - 2026-10-21
 
 ### Fixed & Hardened — OTA, Wi-Fi Stability, Watchdog, DRAM & Flash Wear Protection
 - **OTA Mutual Exclusion, SoftWatchdog Liveness & Partition Identity Safety (`submit.h`, `submit.cpp`, `web_server.cpp`, `recovery_mode.cpp`):**
@@ -63,7 +81,7 @@ All notable changes to the WG1200 firmware to support D1, D2 and future screenle
   - Increased `Wifi::_manager_queue` depth from 3 to 16 messages so bursts of Wi-Fi / IP / scan events cannot drop state transitions.
   - Fixed `Utils::restart()` to call `Wifi::wait_disconnected(2000)` instead of `wait_connected(2000)` before `esp_restart()`.
 - **Internal DRAM Headroom & SD Card Thread Safety (`weather_logger.cpp`):**
-  - Moved the 12 KB `sd_writer_task` stack to PSRAM (`EXT_RAM_BSS_ATTR`), freeing 12 KB of internal DRAM for mbedTLS / Wi-Fi / LwIP buffers during concurrent HTTPS OTA and Web UI traffic.
+  - Moved the 12 KB `sd_writer_task` stack to PSRAM (`EXT_RAM_BSS_ATTR`), freeing 12 KB of internal DRAM for mbedTLS / Wi-Fi /LwIP buffers during concurrent HTTPS OTA and Web UI traffic.
   - Updated `append_csv_once()` to set `s_sd_next_mount_tick_sec` backoff when unmounting on `ENODEV`/`EIO` and synchronized `s_sd_ejected = true` under `s_mutex` inside `bsp_spi_lock()` in `eject_sd()`.
 - **BootGuard & Flash / NVS Wear Protection (`boot_guard.cpp`, `submit.cpp`, `settings.cpp`, `const.h`, `ws_data.cpp`, `ws_gps.cpp`, `ws_handler.cpp`):**
   - Called `BootGuard::mark_healthy()` upon verified ThingsBoard connectivity in `submit_task()` and made `BootGuard::mark_healthy()` idempotent per boot once any pending rollback record is reported.
@@ -89,8 +107,8 @@ All notable changes to the WG1200 firmware to support D1, D2 and future screenle
 ## [0.8.35] - 2026-10-20
 
 ### Fixed & SD Card Hardware Diagnostics (`bsp_sdcard.c`, `web_server.cpp`, `weather_logger.cpp`)
-- **WG1200 v1.1 Hardware-Verified SD SPI Initialization, Continuous DMA Clocking & Bus Isolation (`bsp_sdcard.c`):**
-  - Verified against WG1200 v1.1 hardware specifications: `SPI_CS` (SD Card CS) is on TCA9535 `U7` (`0x20`) `P0_2` (bit 2), `SD_DET` is on `P1_4` (bit 12, active-low with `R43` 10k pull-up), `SPI_CS_RA` (SX1262 NSS) is on `P0_0` (bit 0), and `ESP32_CS` (LCD CS) is on `P0_4` (bit 4). Kept `v0.8.28` behavior intact for normal SD cards while hardening SPI entry and recovery.
+- **WG1200 v1.1 Schematic-Verified SD SPI Initialization, Continuous DMA Clocking & Bus Isolation (`bsp_sdcard.c`):**
+  - Verified against the WG1200 v1.1 hardware schematic (`WeatherXM-WG1200-v1.1_SCH.pdf`): `SPI_CS` (SD Card CS) is on TCA9535 `U7` (`0x20`) `P0_2` (bit 2), `SD_DET` is on `P1_4` (bit 12, active-low with `R43` 10k pull-up), `SPI_CS_RA` (SX1262 NSS) is on `P0_0` (bit 0), and `ESP32_CS` (LCD CS) is on `P0_4` (bit 4). Kept `v0.8.28` behavior intact for normal SD cards while hardening SPI entry and recovery.
   - Hooked `host.do_transaction` (`bsp_sdcard_do_transaction`) to isolate `P0_0` and `P0_4` HIGH, hold `P0_2` (`SD_CS`) HIGH during the `CMD0` power-up clockout (`>= 74` clocks per SD Physical Layer Spec Section 6.4.1.1), and assert `P0_2` LOW for `CMD0` (`SCF_RSP_R1`) and subsequent transfers.
   - Filtered out SDIO-only probe commands (`CMD52` `SD_IO_RW_DIRECT` and `CMD5` `SD_IO_SEND_OP_COND`) before they reach the microSD slot so strict SPI-mode SDXC controllers never latch `ILLEGAL_COMMAND` (`0x05`) prior to `ACMD41`.
   - Added continuous 512-byte DMA `0xFF` clocking (`bsp_sdcard_clock_ff` with `DRAM_ATTR` buffer) and a multi-stage raw SPI handshake (`CMD0` -> `CMD8(0x1AA)` -> `CMD58` -> `CMD55` + `ACMD41` with CS-framed and CS-held-LOW modes) if standard `v0.8.28` `ACMD41` polling does not clear `IN_IDLE_STATE` (`0x01`) within 30 polls, followed by fast timeout termination so unresponsive cards fail in ~4s instead of 30s.
@@ -174,10 +192,9 @@ All notable changes to the WG1200 firmware to support D1, D2 and future screenle
 ## [0.8.28] - 2026-09-27
 
 ### Added & Architecture
-- **Dynamic SD Card Formatting ETA & Progress Loader (`bsp_sdcard.c`, `web_server.cpp`):**
-  - Added capacity-based dynamic ETA estimation (`~4.2s/GB`) for SD card formatting over the SPI bus, with an animated progress bar and updated LCD format alert timings for cards up to 128 GB.
-- **Toolchain Path Resolution (`tools/upload_signed.py`):**
-  - Enhanced `tools/upload_signed.py` to automatically resolve `esptool.py`, `espsecure`, and Python across isolated and global PlatformIO environments.
+- **Isolated Build Environment (`platformio.ini`, `upload_signed.py`):**
+  - Isolated PlatformIO core directory to `~/.platformio_wg1200` to prevent toolchain and package conflicts across different ESP32 projects when using Antigravity IDE.
+  - Enhanced `tools/upload_signed.py` to resolve `esptool.py`, `espsecure`, and Python across isolated and global environments.
 
 ### Updated & Dependencies
 - **Managed Components (`idf_component.yml`, `dependencies.lock`):**
@@ -189,7 +206,7 @@ All notable changes to the WG1200 firmware to support D1, D2 and future screenle
 
 ### Fixed & Stability
 - **RF Scanning & Web Diagnostics (`ws_handler.cpp`, `web_server.cpp`):**
-  - Optimized Pass 2 scan dwell times to 45s (WS1300) and 90s (WS1001), accelerating combo scans (~48 min down to ~11 min).
+  - Optimized Pass 2 scan dwell times to 45s (WS1300) and 90s (WS1001), accelerating combo scans.
   - Enabled sniff packet decoding on alternate channels when manual listen slot is set.
   - Set unlearned pubkey fallback to `0xFF` in `post_pair_local_handler` to safely bypass ECDSA validation until authentic broadcast packets are received.
 

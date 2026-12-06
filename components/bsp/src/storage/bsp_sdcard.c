@@ -456,7 +456,12 @@ static bool bsp_sdcard_raw_spi_handshake(const board_res_desc_t *brd)
     return false;
 }
 
-static esp_err_t bsp_sdcard_do_transaction(int slot, sdmmc_command_t *cmdinfo)
+void bsp_sdcard_invalidate_cs_cache(void)
+{
+    s_sd_cs_level = -1;
+}
+
+static esp_err_t bsp_sdcard_do_transaction_locked(int slot, sdmmc_command_t *cmdinfo)
 {
     const board_res_desc_t *brd = bsp_board_get_description();
     uint32_t opcode = cmdinfo->opcode;
@@ -580,6 +585,14 @@ static esp_err_t bsp_sdcard_do_transaction(int slot, sdmmc_command_t *cmdinfo)
     s_spi_diag.last_cmd_opcode = is_acmd ? (0x80U | opcode) : opcode;
     s_spi_diag.last_cmd_err = ret;
     s_prev_opcode = opcode;
+    return ret;
+}
+
+static esp_err_t bsp_sdcard_do_transaction(int slot, sdmmc_command_t *cmdinfo)
+{
+    bsp_spi_lock();
+    esp_err_t ret = bsp_sdcard_do_transaction_locked(slot, cmdinfo);
+    bsp_spi_unlock();
     return ret;
 }
 

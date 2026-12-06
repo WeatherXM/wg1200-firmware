@@ -15,20 +15,14 @@ This repository contains the open source firmware supporting the **WeatherXM WG1
 
 ## Local Web Console & REST API (`http://<gateway-ip>/`)
 
-Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.8.39`) over HTTP with mDNS discovery (`_weatherxm._tcp`), real-time weather charts, microSD history management, bidirectional LCD ↔ Web unit synchronization, Meshtastic / MeshCore mesh configuration, live LoRa packet inspection, and an interactive REST API & `/llms.txt` endpoint for Home Assistant and AI agents.
+Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.9.1`) over HTTP with mDNS discovery (`_weatherxm._tcp`), real-time weather charts, microSD history management, bidirectional LCD ↔ Web unit synchronization, **AI & Agents self-onboarding (OpenClaw, Cloud MCP, Home Assistant, `/SKILL.md`, `/llms.txt`)**, Meshtastic / MeshCore mesh configuration, and live LoRa packet inspection.
 
-### Interactive Slideshow
+### Web Console Tabs (`v0.9.1` — Rendered Live in ESP32-S3 QEMU)
 
-<p align="center">
-  <img src="docs/images/webui_slideshow.svg" alt="WG1200 Local Web Console Slideshow" width="100%">
-</p>
-
-### Web Console Tabs (Click to Open Full Resolution)
-
-| 1. Live Dashboard | 2. 24h History & SD Card | 3. Settings, Mesh & Pairing | 4. Local REST API & `/llms.txt` |
+| 1. Live Dashboard | 2. AI & Agents (OpenClaw / MCP / HA) | 3. 24h History & SD Card | 4. System Settings & OTA |
 | :---: | :---: | :---: | :---: |
-| <a href="docs/images/webui_dashboard.png"><img src="docs/images/webui_dashboard.png" alt="Dashboard Tab" width="220"></a> | <a href="docs/images/webui_history.png"><img src="docs/images/webui_history.png" alt="History & SD Card Tab" width="220"></a> | <a href="docs/images/webui_settings.png"><img src="docs/images/webui_settings.png" alt="Settings & Mesh Tab" width="220"></a> | <a href="docs/images/webui_api_docs.png"><img src="docs/images/webui_api_docs.png" alt="API Docs Tab" width="220"></a> |
-| Real-time link telemetry, latest weather cards, daily rain accumulation, and 15-min live multi-axis trends. | 24-hour 5-min historical trends with hourly prevailing wind ribbon, synchronized crosshairs/zoom, and microSD CSV management + safe eject. | System radio controls, Wi-Fi OTA update, bidirectional Web ↔ LCD display units sync, Meshtastic & MeshCore nodes, station pairing, and live LoRa packet sniffer. | Interactive REST API explorer, one-click command execution, Home Assistant YAML generator, and `/llms.txt` agent reference. |
+| <a href="docs/images/qemu/web_console_home.png"><img src="docs/images/qemu/web_console_home.png" alt="Dashboard Tab (v0.9.1)" width="220"></a> | <a href="docs/images/qemu/web_console_openclaw.png"><img src="docs/images/qemu/web_console_openclaw.png" alt="AI & Agents Tab (v0.9.1)" width="220"></a> | <a href="docs/images/qemu/web_console_history.png"><img src="docs/images/qemu/web_console_history.png" alt="History & SD Card Tab (v0.9.1)" width="220"></a> | <a href="docs/images/qemu/web_console_settings.png"><img src="docs/images/qemu/web_console_settings.png" alt="System Settings Tab (v0.9.1)" width="220"></a> |
+| Real-time link telemetry, latest weather cards, daily rain accumulation, and 15-min live multi-axis trends. | One-click AI agent prompt & `/SKILL.md`, native OpenClaw node, Cloud MCP, and Home Assistant YAML. | 24-hour 5-min historical trends with hourly prevailing wind ribbon and microSD CSV management. | System radio controls, Wi-Fi OTA update, bidirectional Web ↔ LCD display units sync, and mesh settings. |
 
 <details>
 <summary><strong>📸 Expand Full-Page Screenshots Inline</strong></summary>

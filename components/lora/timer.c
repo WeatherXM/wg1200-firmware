@@ -24,8 +24,13 @@ void TimerInit2( TimerEvent_t *obj, void ( *callback )( void *context ),  void *
 
 void TimerStart( TimerEvent_t *obj )
 {
+    if ( obj == NULL || obj->timer_handle == NULL )
+    {
+        return;
+    }
+    esp_timer_stop(obj->timer_handle);
     obj->IsStarted = true;
-    ESP_ERROR_CHECK(esp_timer_start_once(obj->timer_handle, obj->ReloadValue));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_timer_start_once(obj->timer_handle, obj->ReloadValue));
 }
 
 bool TimerIsStarted( TimerEvent_t *obj )
