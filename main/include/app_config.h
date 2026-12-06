@@ -1,7 +1,7 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 
-#define APP_VERSION_BASE "0.9.1"
+#define APP_VERSION_BASE "0.9.3"
 
 
 #if __has_include("build_version.h")
@@ -111,7 +111,8 @@ inline constexpr Settings::Data DEFAULT_SETTINGS
 	.last_scan_id = 0,
 	.station_ownership_confirmed = false,
 	.station_ownership_id = 0,
-	.station_ownership_timestamp = 0
+	.station_ownership_timestamp = 0,
+	.tb_open_edition = false
 };
 
 //

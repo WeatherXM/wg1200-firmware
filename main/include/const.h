@@ -283,6 +283,7 @@ const int PUB_API_DEV_ID_CHAR_SIZE = 64;
 const int PUB_API_CELL_INDEX_CHAR_SIZE = 32;
 const char PUB_API_POL_REASON_NO_LOCATION_DATA_STR[] = "NO_LOCATION_DATA";
 const char PUB_API_POL_REASON_NOT_VERIF_STR[] = "LOCATION_NOT_VERIFIED ";
+const char PUB_API_POL_REASON_UNLOCKED_OPEN_STR[] = "UNLOCKED_OPEN_EDITION";
 
 //
 // Https client
@@ -525,11 +526,14 @@ const char RS_KEY_RM_RUN_TS[] = "rm_run_ts";
 /** Shared attr key name: Device name */
 const char RS_KEY_DEV_NAME[] = "name";
 
+/** Open Edition declared by ThingsBoard (JSON bool). Absent key = no change. */
+const char RS_KEY_OPEN_EDITION[] = "open_edition";
+
 /** Remote settings shared attributes request body. Only requested keys are returned. */
-const char RS_TB_ATTRIBUTE_REQ_JSON[] = "{\"clientKeys\":\"ws_fo_id,ws_id\",\"sharedKeys\":\"rs_dbg_v,rs_ws_freq_name,rs_ws_model,rs_ws_pubkey,rs_ws_sn,rs_ws_id,rs_scan,rs_reboot,name,rm_run_ts\"}";
+const char RS_TB_ATTRIBUTE_REQ_JSON[] = "{\"clientKeys\":\"ws_fo_id,ws_id\",\"sharedKeys\":\"rs_dbg_v,rs_ws_freq_name,rs_ws_model,rs_ws_pubkey,rs_ws_sn,rs_ws_id,rs_scan,rs_reboot,name,rm_run_ts,open_edition\"}";
 
 /** Remote settings attributes request for unconfigured / wiped NV fallback: queries client ws_fo_id as well */
-const char RS_TB_ATTRIBUTE_REQ_FALLBACK_JSON[] = "{\"clientKeys\":\"ws_fo_id,ws_id\",\"sharedKeys\":\"rs_dbg_v,rs_ws_freq_name,rs_ws_model,rs_ws_pubkey,rs_ws_sn,rs_ws_id,rs_scan,rs_reboot,name,rm_run_ts\"}";
+const char RS_TB_ATTRIBUTE_REQ_FALLBACK_JSON[] = "{\"clientKeys\":\"ws_fo_id,ws_id\",\"sharedKeys\":\"rs_dbg_v,rs_ws_freq_name,rs_ws_model,rs_ws_pubkey,rs_ws_sn,rs_ws_id,rs_scan,rs_reboot,name,rm_run_ts,open_edition\"}";
 
 //
 // Logs
@@ -568,6 +572,7 @@ const char NVS_SETTINGS_KEY_IDLE_BACKLIGHT_LEVEL[] = "bkl_fade_lvl";
 const char NVS_SETTINGS_KEY_SCREEN_ROTATION[] = "scr_rot";
 const char NVS_SETTINGS_KEY_MQTT_BROKER[] = "dbg_mqtt_broker";
 const char NVS_SETTINGS_KEY_MQTT_DISABLED[] = "mqtt_disabled";
+const char NVS_SETTINGS_KEY_TB_OPEN_EDITION[] = "tb_open_ed";
 const char NVS_SETTINGS_KEY_CLOUD_PAIRING_ENABLED[] = "cloud_pair_en";
 const char NVS_SETTINGS_KEY_PAIR_MODE[] = "pair_mode";
 const char NVS_SETTINGS_KEY_PAIR_SOURCE[] = "pair_source";

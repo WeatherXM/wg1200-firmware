@@ -199,6 +199,13 @@ namespace Settings
 		ESP_ERROR_CHECK_WITHOUT_ABORT(esp_ret);
 		if (esp_ret == ESP_ERR_NVS_NOT_FOUND) needs_commit = true;
 
+		// ThingsBoard-declared Open Edition. Loaded before mqtt_disabled because
+		// is_open_edition() below depends on it. A missing key is the default
+		// (false) and does not by itself trigger a boot-time NVS write.
+		u8 tb_open_edition_u8 = 0;
+		esp_ret = nvs_get_u8(nvs_handle, NVS_SETTINGS_KEY_TB_OPEN_EDITION, &tb_open_edition_u8);
+		_current_settings.tb_open_edition = (esp_ret == ESP_OK) && (tb_open_edition_u8 != 0);
+
 		// MQTT Disabled
 		u8 mqtt_disabled_u8 = 0;
 		esp_ret = nvs_get_u8(nvs_handle, NVS_SETTINGS_KEY_MQTT_DISABLED, &mqtt_disabled_u8);
@@ -1296,6 +1303,32 @@ namespace Settings
 	}
 
 	/******************************************************************************
+	* Get ThingsBoard-declared Open Edition flag
+	* @return Current value
+	******************************************************************************/
+	bool get_tb_open_edition()
+	{
+		return _current_settings.tb_open_edition;
+	}
+
+	/******************************************************************************
+	* Set ThingsBoard-declared Open Edition flag. Takes effect immediately for
+	* is_open_edition(); persisted on the next commit only when it changed.
+	* @param open true if ThingsBoard declares this gateway Open Edition
+	* @return RET_OK success
+	******************************************************************************/
+	RetResult set_tb_open_edition(bool open)
+	{
+		if(_current_settings.tb_open_edition != open)
+		{
+			_current_settings.tb_open_edition = open;
+			_changed_categories |= (u32) Category::SYSTEM;
+		}
+
+		return RET_OK;
+	}
+
+	/******************************************************************************
 	* Get MQTT disabled status
 	* @return Current value
 	******************************************************************************/
@@ -1830,6 +1863,10 @@ namespace Settings
 			if(!persist(nvs_set_u32(nvs_handle, NVS_SETTINGS_KEY_OWNERSHIP_ID, _current_settings.station_ownership_id), NVS_SETTINGS_KEY_OWNERSHIP_ID)) goto commit_failed;
 		if(full_sync || _current_settings.station_ownership_timestamp != prev.station_ownership_timestamp)
 			if(!persist(nvs_set_u32(nvs_handle, NVS_SETTINGS_KEY_OWNERSHIP_TS, _current_settings.station_ownership_timestamp), NVS_SETTINGS_KEY_OWNERSHIP_TS)) goto commit_failed;
+
+		// ThingsBoard-declared Open Edition (delta-only, like every other key)
+		if(full_sync || _current_settings.tb_open_edition != prev.tb_open_edition)
+			if(!persist(nvs_set_u8(nvs_handle, NVS_SETTINGS_KEY_TB_OPEN_EDITION, _current_settings.tb_open_edition ? 1 : 0), NVS_SETTINGS_KEY_TB_OPEN_EDITION)) goto commit_failed;
 
 		// Cloud-assigned device name
 		if((full_sync && _current_settings.dev_name[0] != '\0') ||

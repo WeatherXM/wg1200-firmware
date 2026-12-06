@@ -14,9 +14,11 @@ struct Config {
     char openclaw_setup_code[384];
     char openclaw_gw_uri[192];
     char openclaw_gw_token[160];
+    char openclaw_session_key[128];
     bool lan_bridge_enabled;
     char default_camera_url[192];
     bool cloud_bridge_enabled;
+    bool cloud_paired; // Set only after acknowledged permanent-token NVS commit.
     char cloud_bridge_url[192];
     char cloud_device_token[128];
     float wind_gust_ms_threshold;
@@ -35,6 +37,17 @@ struct RuntimeStatus {
     bool overlay_active;
     char active_ask_request_id[48];
 };
+
+// One Cloud MCP client (an OAuth connector or an API key) as reported by the bridge in a
+// "bridge.clients" snapshot. RAM only: never persisted, fixed size, no per-item heap allocation.
+struct CloudClientInfo {
+    char id[40];            // bridge session id
+    char name[33];          // untrusted display label: always HTML-escape before rendering
+    char kind[12];          // "oauth" | "static"
+    uint32_t created_at;    // Unix seconds
+    uint32_t last_used_at;  // Unix seconds, 0 = never used
+};
+inline constexpr size_t kMaxCloudClients = 8;
 
 extern std::atomic<bool> g_ai_active_atomic;
 
@@ -89,5 +102,17 @@ cJSON *action_lan_camera_snapshot(const cJSON *params);
 cJSON *get_config_json();
 cJSON *update_config_json(const cJSON *body, const char *query_str = nullptr);
 cJSON *initiate_cloud_pairing();
+
+// Touchscreen entry point (Settings -> Connect AI). Safe to call from the LVGL task: it only posts
+// a work item to the AI worker, which runs the blocking HTTPS initiate_cloud_pairing() and then
+// shows the code/QR/countdown overlay, or a short error notice if Wi-Fi or the cloud fails.
+// Returns false when a request is already in flight or the worker queue is full.
+bool request_cloud_pairing_async();
+// True from an accepted request_cloud_pairing_async() until the worker has finished it.
+bool is_cloud_pairing_request_pending();
+
+// Asks the cloud bridge to revoke one paired assistant. Returns true once the request frame has
+// been handed to the live bridge socket; the bridge answers with a fresh "bridge.clients" snapshot.
+bool revoke_cloud_client(const char *session_id);
 
 } // namespace AiAppliance

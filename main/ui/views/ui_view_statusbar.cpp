@@ -15,20 +15,19 @@ View &View::create(lv_obj_t *parent)
 		.style(UiThemeWxm::get_style_heading_5())
 		.color(UI_TEXT_COLOR_LIGHT)
 		.text("")
-		.align(LV_ALIGN_LEFT_MID, 9, 0);
-	_icon_nav_index_0.create(_self_lv_obj)
-		.source(&UiResources::icon_nav_bullet_bg)
-		.align(LV_ALIGN_CENTER,
-			   -(_nav_bullet_width + _nav_bullet_gap + _nav_bullet_width / 2 + _nav_bullet_gap / 2) - 1, 0);
-	_icon_nav_index_1.create(_self_lv_obj)
-		.source(&UiResources::icon_nav_bullet_bg)
-		.align(LV_ALIGN_CENTER, -(_nav_bullet_width / 2 + _nav_bullet_gap / 2) - 1, 0);
-	_icon_nav_index_2.create(_self_lv_obj)
-		.source(&UiResources::icon_nav_bullet_bg)
-		.align(LV_ALIGN_CENTER, (_nav_bullet_width / 2 + _nav_bullet_gap / 2), 0);
-	_icon_nav_index_3.create(_self_lv_obj)
-		.source(&UiResources::icon_nav_bullet_bg)
-		.align(LV_ALIGN_CENTER, (_nav_bullet_width + _nav_bullet_gap + _nav_bullet_width / 2 + _nav_bullet_gap / 2), 0);
+		.align(LV_ALIGN_LEFT_MID, 10, 0);
+
+	for(uint8_t i = 0; i < 4; i++)
+	{
+		_nav_dots[i] = lv_obj_create(_self_lv_obj);
+		lv_obj_remove_style_all(_nav_dots[i]);
+		lv_obj_set_size(_nav_dots[i], _nav_dot_size, _nav_dot_size);
+		lv_obj_set_style_radius(_nav_dots[i], 5, 0);
+		lv_obj_set_style_bg_opa(_nav_dots[i], LV_OPA_COVER, 0);
+		lv_obj_set_style_bg_color(_nav_dots[i], lv_color_hex(WXM_HEX_BORDER), 0);
+		lv_obj_clear_flag(_nav_dots[i], LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_clear_flag(_nav_dots[i], LV_OBJ_FLAG_SCROLLABLE);
+	}
 
 
 	_icon_ws.create(_self_lv_obj)
@@ -79,10 +78,7 @@ View &View::create(lv_obj_t *parent)
 View &View::realign_children()
 {
 	_lbl_datetime.realign();
-	_icon_nav_index_0.realign();
-	_icon_nav_index_1.realign();
-	_icon_nav_index_2.realign();
-	// _icon_nav_index_3.realign();
+	update_nav_index(_active_nav_index);
 	_icon_ws.realign();
 	_icon_tb.realign();
 	_icon_gps.realign();
@@ -97,36 +93,25 @@ void View::update_datetime(char *txt)
 
 void View::update_nav_index(uint8_t index)
 {
-	_icon_nav_index_0.source(&UiResources::icon_nav_bullet_bg);
-	_icon_nav_index_1.source(&UiResources::icon_nav_bullet_bg);
-	_icon_nav_index_2.source(&UiResources::icon_nav_bullet_bg);
-	_icon_nav_index_3.source(&UiResources::icon_nav_bullet_bg);
-	_icon_nav_index_0.color(UI_COLOR_PRIMARY_DARK);
-	_icon_nav_index_1.color(UI_COLOR_PRIMARY_DARK);
-	_icon_nav_index_2.color(UI_COLOR_PRIMARY_DARK);
-	_icon_nav_index_3.color(UI_COLOR_PRIMARY_DARK);
-	switch(index)
+	if(index > 3)
 	{
-	case 0:
-		_icon_nav_index_0.source(&UiResources::icon_nav_bullet);
-		_icon_nav_index_0.color(UI_COLOR_SECONDARY_DARK);
-		break;
-	case 1:
-		_icon_nav_index_1.source(&UiResources::icon_nav_bullet);
-		_icon_nav_index_1.color(UI_COLOR_SECONDARY_DARK);
-		break;
-	case 2:
-		_icon_nav_index_2.source(&UiResources::icon_nav_bullet);
-		_icon_nav_index_2.color(UI_COLOR_SECONDARY_DARK);
-		break;
-	case 3:
-		_icon_nav_index_3.source(&UiResources::icon_nav_bullet);
-		_icon_nav_index_3.color(UI_COLOR_SECONDARY_DARK);
-		break;
-	default:
-		_icon_nav_index_1.source(&UiResources::icon_nav_bullet);
-		_icon_nav_index_1.color(UI_COLOR_SECONDARY_DARK);
-		break;
+		index = 1;
+	}
+	_active_nav_index = index;
+	const int total_w = 3 * _nav_dot_size + _nav_pill_width + 3 * _nav_dot_gap; // 70px
+	int cur_x = (UI_SCREEN_WIDTH - total_w) / 2; // 205px
+	for(uint8_t i = 0; i < 4; i++)
+	{
+		if(_nav_dots[i] == nullptr)
+		{
+			continue;
+		}
+		int w = (i == _active_nav_index) ? _nav_pill_width : _nav_dot_size;
+		lv_obj_set_size(_nav_dots[i], w, _nav_dot_size);
+		lv_obj_set_style_bg_color(_nav_dots[i],
+			(i == _active_nav_index) ? lv_color_hex(WXM_HEX_CYAN) : lv_color_hex(WXM_HEX_BORDER), 0);
+		lv_obj_align(_nav_dots[i], LV_ALIGN_LEFT_MID, cur_x, 0);
+		cur_x += w + _nav_dot_gap;
 	}
 }
 

@@ -286,6 +286,7 @@ class SimpleTile : public UiTypes::ContainerBase<SimpleTile>
 	SimpleTile &title_align(lv_align_t align, lv_coord_t x_ofs, lv_coord_t y_ofs);
 	SimpleTile &units_font(const lv_font_t *font);
 	SimpleTile &units_align(lv_align_t align, lv_coord_t x_ofs, lv_coord_t y_ofs);
+	SimpleTile &inline_unit(const char *unit);
 	static void update_per_type(SimpleTile* array[],
 								uint16_t array_length,
 								UiTypes::SimpleTileType type,
@@ -298,8 +299,10 @@ class SimpleTile : public UiTypes::ContainerBase<SimpleTile>
 	UiTypes::LabelComponent _lbl_title;
 	UiTypes::LabelComponent _lbl_title_value;
 	UiTypes::LabelComponent _lbl_value;
+	UiTypes::LabelComponent _lbl_inline_unit;
 	UiTypes::LabelComponent _lbl_units;
-	SimpleTileType _tile_type;
+	SimpleTileType _tile_type = SimpleTileType::NONE;
+	char _inline_unit_str[12] = {};
 	SimpleTile &realign_children();
 	void realign_middle_row();
 };
@@ -320,6 +323,7 @@ class TempBigTile : public UiTypes::ContainerBase<TempBigTile>
 	UiTypes::LabelComponent _lbl_dew;
 	UiTypes::LabelComponent _lbl_dew_title;
 	UiTypes::IconComponent _icon_weather_icon;
+	lv_obj_t *_divider_bottom = NULL;
 	TempBigTile &realign_children();
 };
 
@@ -334,6 +338,7 @@ class TempDualTile : public UiTypes::ContainerBase<TempDualTile>
 	TempDualTile &add_feels_like_data(float feels_like);
 
   protected:
+	UiTypes::LabelComponent _lbl_title;
 	UiTypes::LabelComponent _lbl_temp;
 	UiTypes::LabelComponent _lbl_feels_like;
 	UiTypes::LabelComponent _lbl_feels_like_title;
@@ -408,26 +413,97 @@ template <class T> class SettingsItemBase : public ComponentBase<T>
 	public:
 	T &create(lv_obj_t *parent)
 	{
+		ComponentBase<T>::_parent_lv_obj = parent;
 		ComponentBase<T>::_self_lv_obj = lv_obj_create(parent);
 		lv_obj_remove_style_all(ComponentBase<T>::_self_lv_obj);
-		_icon.create(ComponentBase<T>::_self_lv_obj).align(LV_ALIGN_LEFT_MID, 18, 0);
+
+		_icon_box = lv_obj_create(ComponentBase<T>::_self_lv_obj);
+		lv_obj_remove_style_all(_icon_box);
+		lv_obj_set_size(_icon_box, 36, 36);
+		lv_obj_set_style_bg_color(_icon_box, lv_color_hex(WXM_HEX_SURFACE_2), 0);
+		lv_obj_set_style_bg_opa(_icon_box, LV_OPA_COVER, 0);
+		lv_obj_set_style_border_width(_icon_box, 1, 0);
+		lv_obj_set_style_border_color(_icon_box, lv_color_hex(WXM_HEX_BORDER), 0);
+		lv_obj_set_style_radius(_icon_box, 10, 0);
+		lv_obj_clear_flag(_icon_box, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_clear_flag(_icon_box, LV_OBJ_FLAG_SCROLLABLE);
+		lv_obj_align(_icon_box, LV_ALIGN_LEFT_MID, 14, 0);
+
+		_icon.create(_icon_box).color(lv_color_hex(WXM_HEX_CYAN)).align(LV_ALIGN_CENTER, 0, 0);
+		lv_obj_clear_flag(_icon.self_lv_obj(), LV_OBJ_FLAG_CLICKABLE);
+
 		_lbl_title.create(ComponentBase<T>::_self_lv_obj)
 			.style(UiThemeWxm::get_style_heading_4())
+			.color(UI_TEXT_COLOR_LIGHT)
 			.align_to(ComponentBase<T>::_self_lv_obj, LV_ALIGN_LEFT_MID, TITLE_X_OFF, TITLE_Y_OFF);
+
+		_lbl_subtitle.create(ComponentBase<T>::_self_lv_obj)
+			.font(&lv_font_montserrat_14)
+			.color(lv_color_hex(WXM_HEX_CYAN))
+			.text("")
+			.align_to(ComponentBase<T>::_self_lv_obj, LV_ALIGN_LEFT_MID, TITLE_X_OFF, 11)
+			.hidden(true);
+
+		_lbl_chevron.create(ComponentBase<T>::_self_lv_obj)
+			.font(&lv_font_montserrat_14)
+			.color(lv_color_hex(WXM_HEX_TEXT_3))
+			.text(LV_SYMBOL_RIGHT)
+			.align(LV_ALIGN_RIGHT_MID, -16, 0)
+			.hidden(true);
+
 		ComponentBase<T>::clickable(true);
 
-		lv_obj_set_style_bg_color(ComponentBase<T>::_self_lv_obj, lv_color_black(), LV_STATE_PRESSED);
-		lv_obj_set_style_bg_opa(ComponentBase<T>::_self_lv_obj, LV_OPA_10, LV_STATE_PRESSED);
+		lv_obj_set_style_bg_color(ComponentBase<T>::_self_lv_obj, lv_color_hex(WXM_HEX_SURFACE_2), LV_STATE_PRESSED);
+		lv_obj_set_style_bg_opa(ComponentBase<T>::_self_lv_obj, LV_OPA_COVER, LV_STATE_PRESSED);
 
-		lv_obj_set_style_bg_color(ComponentBase<T>::_self_lv_obj, lv_color_black(), LV_STATE_DEFAULT);
+		lv_obj_set_style_bg_color(ComponentBase<T>::_self_lv_obj, lv_color_hex(WXM_HEX_SURFACE), LV_STATE_DEFAULT);
 		lv_obj_set_style_bg_opa(ComponentBase<T>::_self_lv_obj, LV_OPA_0, LV_STATE_DEFAULT);
 
 		_top_separator = lv_obj_create(ComponentBase<T>::_self_lv_obj);
-		lv_obj_set_style_bg_color(_top_separator, UI_COLOR_BG_DARK, 0);
-		lv_obj_set_size(_top_separator, lv_obj_get_width(ComponentBase<T>::_self_lv_obj) - 100, 2);
+		lv_obj_remove_style_all(_top_separator);
+		lv_obj_set_style_bg_color(_top_separator, lv_color_hex(WXM_HEX_DIVIDER), 0);
+		lv_obj_set_style_bg_opa(_top_separator, LV_OPA_COVER, 0);
+		lv_obj_set_size(_top_separator, lv_obj_get_width(ComponentBase<T>::_self_lv_obj) - 78, 1);
 		lv_obj_align(_top_separator, LV_ALIGN_TOP_LEFT, TITLE_X_OFF, 0);
+		lv_obj_clear_flag(_top_separator, LV_OBJ_FLAG_CLICKABLE);
 		lv_obj_add_flag(_top_separator, LV_OBJ_FLAG_HIDDEN);
 
+		return (T &)*this;
+	}
+
+	T &clickable(bool flag)
+	{
+		ComponentBase<T>::clickable(flag);
+		if(_chevron_enabled && _lbl_chevron.self_lv_obj() != NULL)
+		{
+			_lbl_chevron.hidden(!flag);
+		}
+		return (T &)*this;
+	}
+
+	T &set_chevron_enabled(bool enabled)
+	{
+		_chevron_enabled = enabled;
+		if(_lbl_chevron.self_lv_obj() != NULL)
+		{
+			bool is_click = lv_obj_has_flag(ComponentBase<T>::_self_lv_obj, LV_OBJ_FLAG_CLICKABLE);
+			_lbl_chevron.hidden(!(enabled && is_click));
+		}
+		return (T &)*this;
+	}
+
+	T &set_subtitle(const char *sub)
+	{
+		if(sub != NULL && sub[0] != '\0')
+		{
+			_lbl_title.align_to(ComponentBase<T>::_self_lv_obj, LV_ALIGN_LEFT_MID, TITLE_X_OFF, -10);
+			_lbl_subtitle.text(sub).hidden(false);
+		}
+		else
+		{
+			_lbl_title.align_to(ComponentBase<T>::_self_lv_obj, LV_ALIGN_LEFT_MID, TITLE_X_OFF, TITLE_Y_OFF);
+			_lbl_subtitle.text("").hidden(true);
+		}
 		return (T &)*this;
 	}
 
@@ -457,22 +533,43 @@ template <class T> class SettingsItemBase : public ComponentBase<T>
 
 	T &set_icon_source(const void *src_img)
 	{
-		_icon.source(src_img);
+		_icon.source(src_img).color(lv_color_hex(WXM_HEX_CYAN)).align(LV_ALIGN_CENTER, 0, 0);
+		return (T &)*this;
+	}
+
+	// Short text glyph (e.g. "AI") in the icon box, for rows that have no bitmap icon.
+	T &set_icon_text(const char *text)
+	{
+		lv_obj_t *lbl = lv_label_create(_icon_box);
+		lv_label_set_text(lbl, text);
+		lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
+		lv_obj_set_style_text_color(lbl, lv_color_hex(WXM_HEX_CYAN), 0);
+		lv_obj_center(lbl);
 		return (T &)*this;
 	}
 
   protected:
 	int TITLE_Y_OFF = 0;
-	const int TITLE_X_OFF = 70;
+	const int TITLE_X_OFF = 64;
+	bool _chevron_enabled = false;
+	lv_obj_t *_icon_box = NULL;
 	LabelComponent _lbl_title;
+	LabelComponent _lbl_subtitle;
+	LabelComponent _lbl_chevron;
 	IconComponent _icon;
 	lv_obj_t *_top_separator;
 
 	T &realign_children()
 	{
+		if(_icon_box != NULL)
+		{
+			lv_obj_align(_icon_box, LV_ALIGN_LEFT_MID, 14, 0);
+		}
 		_lbl_title.realign();
+		_lbl_subtitle.realign();
+		_lbl_chevron.realign();
 		_icon.realign();
-		lv_obj_set_size(_top_separator, lv_obj_get_width(ComponentBase<T>::_self_lv_obj) - 100, 2);
+		lv_obj_set_size(_top_separator, lv_obj_get_width(ComponentBase<T>::_self_lv_obj) - 78, 1);
 		lv_obj_align(_top_separator, LV_ALIGN_TOP_LEFT, TITLE_X_OFF, 0);
 		return (T &)*this;
 	}

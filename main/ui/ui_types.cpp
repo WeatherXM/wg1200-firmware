@@ -192,79 +192,141 @@ ContainerComponent& ContainerComponent::create(lv_obj_t *parent)
 	return *this;
 }
 
+static void apply_wxm_card_surface(lv_obj_t *obj, uint32_t top_tint_hex, bool with_grad)
+{
+	lv_obj_set_style_bg_color(obj, with_grad ? lv_color_hex(top_tint_hex) : lv_color_hex(WXM_HEX_SURFACE), 0);
+	lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+	if (with_grad)
+	{
+		lv_obj_set_style_bg_grad_color(obj, lv_color_hex(WXM_HEX_SURFACE), 0);
+		lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_VER, 0);
+		lv_obj_set_style_bg_main_stop(obj, 0, 0);
+		lv_obj_set_style_bg_grad_stop(obj, 158, 0);
+	}
+	else
+	{
+		lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_NONE, 0);
+	}
+	lv_obj_set_style_border_width(obj, 1, 0);
+	lv_obj_set_style_border_color(obj, lv_color_hex(WXM_HEX_BORDER), 0);
+	lv_obj_set_style_radius(obj, UI_SIMPLE_TILE_RADIUS, 0);
+	lv_obj_set_style_clip_corner(obj, true, 0);
+}
+
+static void format_recolored_temp(const char *src, char *dst, size_t dst_len)
+{
+	if (src == NULL)
+	{
+		snprintf(dst, dst_len, UI_VALUES_DEFAULT);
+		return;
+	}
+	const char *deg = strstr(src, "\xC2\xB0");
+	if (deg != NULL && deg > src)
+	{
+		int num_len = (int)(deg - src);
+		snprintf(dst, dst_len, "%.*s#8C9CB2 %s#", num_len, src, deg);
+	}
+	else
+	{
+		snprintf(dst, dst_len, "%s", src);
+	}
+}
+
 SimpleTile& SimpleTile::create(lv_obj_t *parent)
 {
+	_inline_unit_str[0] = '\0';
 	_parent_lv_obj = parent;
 	_self_lv_obj = lv_obj_create(_parent_lv_obj);
 	lv_obj_remove_style_all(_self_lv_obj);
-	radius(UI_SIMPLE_TILE_RADIUS);
-	_lbl_title.create(_self_lv_obj).style(UiThemeWxm::get_style_heading_4()).align(LV_ALIGN_TOP_MID, 0, 25);
-	_lbl_value.create(_self_lv_obj).style(UiThemeWxm::get_style_heading_1()).align(LV_ALIGN_CENTER, 0, 0);
-	_lbl_units.create(_self_lv_obj).style(UiThemeWxm::get_style_heading_4()).align(LV_ALIGN_BOTTOM_MID, 0, -25);
+	apply_wxm_card_surface(_self_lv_obj, WXM_HEX_SURFACE, false);
+
+	_lbl_title.create(_self_lv_obj)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
+		.align(LV_ALIGN_TOP_LEFT, 12, 12);
+	lv_label_set_recolor(_lbl_title.self_lv_obj(), true);
+	lv_obj_set_style_text_letter_space(_lbl_title.self_lv_obj(), 1, 0);
+
+	_lbl_value.create(_self_lv_obj)
+		.style(UiThemeWxm::get_style_heading_1())
+		.color(UI_TEXT_COLOR_LIGHT)
+		.align(LV_ALIGN_CENTER, 0, 2);
+
+	_lbl_inline_unit.create(_self_lv_obj)
+		.font(&lv_font_montserrat_16)
+		.color(UI_TEXT_COLOR_MUTED)
+		.text("")
+		.hidden(true);
+
+	_lbl_units.create(_self_lv_obj)
+		.font(&lv_font_montserrat_14)
+		.color(UI_TEXT_COLOR_MUTED)
+		.align(LV_ALIGN_BOTTOM_MID, 0, -14);
+	lv_label_set_recolor(_lbl_units.self_lv_obj(), true);
+
 	return *this;
 }
 
 SimpleTile& SimpleTile::set_type(SimpleTileType tile_type)
 {
-	// TODO: delete title/value/units for dynamic change
 	_tile_type = tile_type;
 	switch(_tile_type)
 	{
 		case SimpleTileType::NONE:
 			break;
 		case SimpleTileType::DEW_POINT:
-			color_bg(UI_SIMPLE_TILE_DEW_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_DEW_TEXT_COLOR).text(UI_SIMPLE_TILE_DEW_TITLE);
-			_lbl_value.color(UI_SIMPLE_TILE_DEW_TEXT_COLOR).text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_DEW_TEXT_COLOR).text(UI_VALUES_DEFAULT);
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_TEAL_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED).text(UI_SIMPLE_TILE_DEW_TITLE);
+			_lbl_value.color(UI_TEXT_COLOR_LIGHT).text(UI_VALUES_DEFAULT);
+			_lbl_units.color(UI_TEXT_COLOR_MUTED).text(UI_VALUES_DEFAULT);
 			break;        
 		case SimpleTileType::IRRADIANCE:            
-			color_bg(UI_SIMPLE_TILE_IRR_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_IRR_TEXT_COLOR).text(UI_SIMPLE_TILE_IRR_TITLE);
-			_lbl_value.color(UI_SIMPLE_TILE_IRR_TEXT_COLOR).text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_IRR_TEXT_COLOR).text("w/m2");
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_AMBER_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED).text(UI_SIMPLE_TILE_IRR_TITLE);
+			_lbl_value.color(UI_TEXT_COLOR_LIGHT).text(UI_VALUES_DEFAULT);
+			_lbl_units.color(UI_TEXT_COLOR_MUTED).text("W/m2");
 			break;
 		case SimpleTileType::HUMIDITY:
-			color_bg(UI_SIMPLE_TILE_HUM_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_HUM_TEXT_COLOR).text(UI_SIMPLE_TILE_HUM_TITLE);
-			_lbl_value.color(UI_SIMPLE_TILE_HUM_TEXT_COLOR).text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_HUM_TEXT_COLOR).text("%");
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_TEAL_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED).text(UI_SIMPLE_TILE_HUM_TITLE);
+			_lbl_value.color(UI_TEXT_COLOR_LIGHT).text(UI_VALUES_DEFAULT);
+			_lbl_units.color(UI_TEXT_COLOR_MUTED).text("%");
 			break;
 		case SimpleTileType::PRECIP_RATE:
-			color_bg(UI_SIMPLE_TILE_PRECIP_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_PRECIP_TEXT_COLOR).text(UI_SIMPLE_TILE_PRECIP_RATE_TITLE);
-			_lbl_value.color(UI_SIMPLE_TILE_PRECIP_TEXT_COLOR).text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_PRECIP_TEXT_COLOR).text("mm/h");
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_BLUE_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED).text(UI_SIMPLE_TILE_PRECIP_RATE_TITLE);
+			_lbl_value.color(UI_TEXT_COLOR_LIGHT).text(UI_VALUES_DEFAULT);
+			_lbl_units.color(UI_TEXT_COLOR_MUTED).text("mm/h");
 			break;
 		case SimpleTileType::PRECIP_DAILY:
-			color_bg(UI_SIMPLE_TILE_PRECIP_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_PRECIP_TEXT_COLOR).text(UI_SIMPLE_TILE_PRECIP_DAILY_TITLE);
-			_lbl_value.color(UI_SIMPLE_TILE_PRECIP_TEXT_COLOR).text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_PRECIP_TEXT_COLOR).text("mm");
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_BLUE_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED).text(UI_SIMPLE_TILE_PRECIP_DAILY_TITLE);
+			_lbl_value.color(UI_TEXT_COLOR_LIGHT).text(UI_VALUES_DEFAULT);
+			_lbl_units.color(UI_TEXT_COLOR_MUTED).text(UI_VALUES_DEFAULT);
 			break;
 		case SimpleTileType::PRESSURE:
-			color_bg(UI_SIMPLE_TILE_PRESSURE_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_PRESSURE_TEXT_COLOR).text(UI_SIMPLE_TILE_PRESSURE_TITLE);
-			_lbl_value.color(UI_SIMPLE_TILE_PRESSURE_TEXT_COLOR).text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_PRESSURE_TEXT_COLOR).text(UI_VALUES_DEFAULT);
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_PURPLE_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED).text(UI_SIMPLE_TILE_PRESSURE_TITLE);
+			_lbl_value.style(UiThemeWxm::get_style_heading_2()).color(UI_TEXT_COLOR_LIGHT).text(UI_VALUES_DEFAULT);
+			_lbl_units.color(UI_TEXT_COLOR_MUTED).text(UI_VALUES_DEFAULT);
 			break;
 		case SimpleTileType::UV_INDEX:
-			color_bg(UI_SIMPLE_TILE_UV_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_UV_TEXT_COLOR).text(UI_SIMPLE_TILE_UV_TITLE);
-			_lbl_value.color(UI_SIMPLE_TILE_UV_TEXT_COLOR).text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_UV_TEXT_COLOR).text("index");
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_ORANGE_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED).text(UI_SIMPLE_TILE_UV_TITLE);
+			_lbl_value.color(UI_TEXT_COLOR_LIGHT).text(UI_VALUES_DEFAULT);
+			_lbl_units.color(UI_TEXT_COLOR_MUTED).text("index");
 			break;
 		case SimpleTileType::WIND:
-			color_bg(UI_SIMPLE_TILE_WIND_COLOR);
-			_lbl_title.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+			apply_wxm_card_surface(_self_lv_obj, WXM_HEX_CYAN_TINT, true);
+			_lbl_title.color(UI_TEXT_COLOR_MUTED)
 				.text(UI_SIMPLE_TILE_WIND_TITLE);
 			_lbl_title_value.create(_self_lv_obj)
-				.style(UiThemeWxm::get_style_heading_2())
-				.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+				.font(&UiResources::ui_font_montserrat_24_bold)
+				.color(UI_TEXT_COLOR_LIGHT)
 				.text(UI_VALUES_DEFAULT);
-			_lbl_value.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+			_lbl_value.color(UI_TEXT_COLOR_LIGHT)
 				.text(UI_VALUES_DEFAULT);
-			_lbl_units.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+			_lbl_units.color(UI_TEXT_COLOR_MUTED)
 				.text(UI_VALUES_DEFAULT);
 			realign_middle_row();
 			break;
@@ -287,15 +349,28 @@ SimpleTile& SimpleTile::title(const char *title)
 
 SimpleTile& SimpleTile::value(char *value)
 {
-	if(strlen(value) > 6)
+	if(value == NULL || strlen(value) > 16)
 	{
 		return *this;
 	}
 	_lbl_value.text(value);
-	if (_tile_type == SimpleTileType::WIND)
+	realign_middle_row();
+	return *this;
+}
+
+SimpleTile& SimpleTile::inline_unit(const char *unit)
+{
+	if (unit != NULL)
 	{
-		realign_middle_row();
+		strncpy(_inline_unit_str, unit, sizeof(_inline_unit_str) - 1);
+		_inline_unit_str[sizeof(_inline_unit_str) - 1] = '\0';
 	}
+	else
+	{
+		_inline_unit_str[0] = '\0';
+	}
+	_lbl_inline_unit.text(_inline_unit_str);
+	realign_middle_row();
 	return *this;
 }
 
@@ -305,14 +380,9 @@ SimpleTile& SimpleTile::title_value(char *value)
 	if (_tile_type == SimpleTileType::WIND)
 	{
 		realign_middle_row();
-		_lbl_title.align(LV_ALIGN_TOP_MID, 0, 25);
-		_lbl_title.realign();
 	}
-	else
+	else if (_lbl_title_value.self_lv_obj() != NULL)
 	{
-		_lbl_title_value.realign();
-		int title_and_value_width = lv_obj_get_width(_lbl_title.self_lv_obj()) + 3 + lv_obj_get_width(_lbl_title_value.self_lv_obj());
-		_lbl_title.align(LV_ALIGN_TOP_MID, -(title_and_value_width/2 - lv_obj_get_width(_lbl_title.self_lv_obj())/2), 25);
 		_lbl_title_value.realign();
 	}
 	return *this;
@@ -384,37 +454,59 @@ SimpleTile& SimpleTile::units_align(lv_align_t align, lv_coord_t x_ofs, lv_coord
 
 void SimpleTile::realign_middle_row()
 {
-	if (_tile_type == SimpleTileType::WIND)
+	if (_tile_type == SimpleTileType::WIND && _lbl_title_value.self_lv_obj() != NULL)
 	{
-		_lbl_value.realign();
-		_lbl_title_value.realign();
-
+		lv_obj_update_layout(_self_lv_obj);
 		int w_val = lv_obj_get_width(_lbl_value.self_lv_obj());
 		int w_dir = lv_obj_get_width(_lbl_title_value.self_lv_obj());
 
 		int total_width = w_val + 6 + w_dir;
 		int x_offset = -(total_width / 2 - w_val / 2);
 
-		_lbl_value.align(LV_ALIGN_CENTER, x_offset, 0);
+		_lbl_value.align(LV_ALIGN_CENTER, x_offset, 2);
 		_lbl_value.realign();
 
-		_lbl_title_value.align_to(_lbl_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, -3);
+		_lbl_title_value.align_to(_lbl_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, -4);
 		_lbl_title_value.realign();
+	}
+	else if (_inline_unit_str[0] != '\0' && _lbl_inline_unit.self_lv_obj() != NULL)
+	{
+		const char *val_txt = lv_label_get_text(_lbl_value.self_lv_obj());
+		if (val_txt == NULL || val_txt[0] == '\0' || strcmp(val_txt, UI_VALUES_DEFAULT) == 0)
+		{
+			_lbl_inline_unit.hidden(true);
+			_lbl_value.align(LV_ALIGN_CENTER, 0, 0);
+			_lbl_value.realign();
+		}
+		else
+		{
+			_lbl_inline_unit.hidden(false);
+			lv_obj_update_layout(_self_lv_obj);
+			int gap = (strcmp(_inline_unit_str, "%") == 0) ? 2 : 4;
+			int w_val = lv_obj_get_width(_lbl_value.self_lv_obj());
+			int w_unit = lv_obj_get_width(_lbl_inline_unit.self_lv_obj());
+			int total_w = w_val + gap + w_unit;
+			int x_offset = -(total_w / 2 - w_val / 2);
+
+			_lbl_value.align(LV_ALIGN_CENTER, x_offset, 0);
+			_lbl_value.realign();
+
+			_lbl_inline_unit.align_to(_lbl_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, gap, -5);
+			_lbl_inline_unit.realign();
+		}
 	}
 }
 
 SimpleTile& SimpleTile::realign_children()
 {
 	_lbl_title.realign();
-	_lbl_title_value.realign();
+	if (_lbl_title_value.self_lv_obj() != NULL)
+	{
+		_lbl_title_value.realign();
+	}
 	_lbl_value.realign();
 	_lbl_units.realign();
-	if (_tile_type == SimpleTileType::WIND)
-	{
-		realign_middle_row();
-		_lbl_title.align(LV_ALIGN_TOP_MID, 0, 25);
-		_lbl_title.realign();
-	}
+	realign_middle_row();
 	return *this;
 }
 
@@ -423,67 +515,74 @@ TempBigTile& TempBigTile::create(lv_obj_t *parent)
 	_parent_lv_obj = parent;
 	_self_lv_obj = lv_obj_create(_parent_lv_obj);
 	lv_obj_remove_style_all(_self_lv_obj);
-	radius(UI_SIMPLE_TILE_RADIUS);
-	color_bg(UI_COLOR_PRIMARY_DARK);
+	apply_wxm_card_surface(_self_lv_obj, WXM_HEX_CYAN_TINT, true);
+
+	_icon_weather_icon.create(_self_lv_obj)
+		.source(&UiResources::icon_weather_temp)
+		.color(lv_color_hex(WXM_HEX_CYAN))
+		.align(LV_ALIGN_TOP_MID, 0, 36);
 
 	_lbl_temp.create(_self_lv_obj)
 		.style(UiThemeWxm::get_style_heading_1())
 		.color(UI_TEXT_COLOR_LIGHT)
 		.text(UI_VALUES_DEFAULT)
-		.align(LV_ALIGN_TOP_MID, 0, 155);
+		.align(LV_ALIGN_TOP_MID, 0, 148);
+	lv_label_set_recolor(_lbl_temp.self_lv_obj(), true);
 
 	_lbl_feels_like_title.create(_self_lv_obj)
-		.style(UiThemeWxm::get_style_heading_3())
-		.color(lv_color_hex(0xAF52DE)) // Violet (Feels Like)
-		.text("Feels Like")
-		.align(LV_ALIGN_BOTTOM_MID, -20, -50);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
+		.text("FEELS LIKE")
+		.align(LV_ALIGN_BOTTOM_MID, -76, -50);
+	lv_obj_set_style_text_letter_space(_lbl_feels_like_title.self_lv_obj(), 1, 0);
 
 	_lbl_feels_like.create(_self_lv_obj)
-		.style(UiThemeWxm::get_style_heading_2())
-		.color(lv_color_hex(0xAF52DE)) // Violet (Feels Like)
+		.font(&lv_font_montserrat_28)
+		.color(lv_color_hex(WXM_HEX_AMBER))
 		.text(UI_VALUES_DEFAULT)
-		.align_to(_lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 2);
+		.align(LV_ALIGN_BOTTOM_MID, -76, -16);
+
+	_divider_bottom = lv_obj_create(_self_lv_obj);
+	lv_obj_remove_style_all(_divider_bottom);
+	lv_obj_set_size(_divider_bottom, 1, 44);
+	lv_obj_set_style_bg_color(_divider_bottom, lv_color_hex(WXM_HEX_DIVIDER), 0);
+	lv_obj_set_style_bg_opa(_divider_bottom, LV_OPA_COVER, 0);
+	lv_obj_clear_flag(_divider_bottom, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_align(_divider_bottom, LV_ALIGN_BOTTOM_MID, 0, -16);
 
 	_lbl_dew_title.create(_self_lv_obj)
-		.style(UiThemeWxm::get_style_heading_3())
-		.color(lv_color_hex(0x64D2FF)) // Sky Blue (Dew Point)
-		.text("Dew Point")
-		.align(LV_ALIGN_BOTTOM_MID, -20, -12);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
+		.text("DEW POINT")
+		.align(LV_ALIGN_BOTTOM_MID, 76, -50);
+	lv_obj_set_style_text_letter_space(_lbl_dew_title.self_lv_obj(), 1, 0);
 
 	_lbl_dew.create(_self_lv_obj)
-		.style(UiThemeWxm::get_style_heading_2())
-		.color(lv_color_hex(0x64D2FF)) // Sky Blue (Dew Point)
+		.font(&lv_font_montserrat_28)
+		.color(lv_color_hex(WXM_HEX_TEAL))
 		.text(UI_VALUES_DEFAULT)
-		.align_to(_lbl_dew_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 2);
+		.align(LV_ALIGN_BOTTOM_MID, 76, -16);
 
-	_icon_weather_icon.create(_self_lv_obj).source(&UiResources::icon_weather_temp).align(LV_ALIGN_TOP_MID, 0, 37);
 	return *this;
 }
 
 TempBigTile& TempBigTile::feels_like(char *feels_like)
 {
 	_lbl_feels_like.text(feels_like);
-	_lbl_feels_like.realign();
-	int title_and_value_width = lv_obj_get_width(_lbl_feels_like_title.self_lv_obj()) + 3 + lv_obj_get_width(_lbl_feels_like.self_lv_obj());
-	_lbl_feels_like_title.align(LV_ALIGN_BOTTOM_MID, -(title_and_value_width/2 - lv_obj_get_width(_lbl_feels_like_title.self_lv_obj())/2), -50);
-	_lbl_feels_like.realign();
-	
 	return *this;
 }
 
 TempBigTile& TempBigTile::temp(char *value)
 {
-	_lbl_temp.text(value);
+	char formatted[32];
+	format_recolored_temp(value, formatted, sizeof(formatted));
+	_lbl_temp.text(formatted);
 	return *this;
 }
 
 TempBigTile& TempBigTile::dew(char *dew_val)
 {
 	_lbl_dew.text(dew_val);
-	_lbl_dew.realign();
-	int title_and_value_width = lv_obj_get_width(_lbl_dew_title.self_lv_obj()) + 3 + lv_obj_get_width(_lbl_dew.self_lv_obj());
-	_lbl_dew_title.align(LV_ALIGN_BOTTOM_MID, -(title_and_value_width/2 - lv_obj_get_width(_lbl_dew_title.self_lv_obj())/2), -12);
-	_lbl_dew.realign();
 	return *this;
 }
 
@@ -494,9 +593,14 @@ TempBigTile& TempBigTile::icon(UiTypes::WeatherIconType icon_type)
 
 TempBigTile& TempBigTile::realign_children()
 {
+	_icon_weather_icon.realign();
 	_lbl_temp.realign();
 	_lbl_feels_like_title.realign();
 	_lbl_feels_like.realign();
+	if (_divider_bottom != NULL)
+	{
+		lv_obj_align(_divider_bottom, LV_ALIGN_BOTTOM_MID, 0, -16);
+	}
 	_lbl_dew_title.realign();
 	_lbl_dew.realign();
 	return *this;
@@ -530,34 +634,34 @@ TempDualTile& TempDualTile::create(lv_obj_t *parent)
 	_parent_lv_obj = parent;
 	_self_lv_obj = lv_obj_create(_parent_lv_obj);
 	lv_obj_remove_style_all(_self_lv_obj);
-	radius(UI_SIMPLE_TILE_RADIUS);
-	color_bg(UI_COLOR_PRIMARY_DARK);
+	apply_wxm_card_surface(_self_lv_obj, WXM_HEX_SURFACE, false);
 
-	// 1. Create the background scrolling chart
+	// 1. Create the lower-band scrolling chart so curves never cross top digits or bottom footer
 	_chart = lv_chart_create(_self_lv_obj);
 	lv_obj_remove_style_all(_chart);
-	lv_obj_set_size(_chart, 280, 134);
-	lv_obj_align(_chart, LV_ALIGN_CENTER, 0, 0);
+	lv_obj_set_size(_chart, 256, 46);
+	lv_obj_align(_chart, LV_ALIGN_TOP_LEFT, 40, 64);
 	lv_chart_set_type(_chart, LV_CHART_TYPE_LINE);
-	lv_chart_set_div_line_count(_chart, 0, 0); // Hide grid lines
+	lv_chart_set_div_line_count(_chart, 3, 0);
 	lv_chart_set_point_count(_chart, 120); // 120 points * 20s = 40 mins history
 	
-	// Style the chart as transparent background and borders
 	lv_obj_set_style_bg_opa(_chart, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_opa(_chart, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_pad_all(_chart, 0, LV_PART_MAIN);
+	lv_obj_set_style_line_width(_chart, 1, LV_PART_MAIN);
+	lv_obj_set_style_line_color(_chart, lv_color_hex(WXM_HEX_DIVIDER), LV_PART_MAIN);
+	lv_obj_set_style_line_dash_width(_chart, 3, LV_PART_MAIN);
+	lv_obj_set_style_line_dash_gap(_chart, 4, LV_PART_MAIN);
 
-	// Hide indicator points (the square black boxes)
 	lv_obj_set_style_size(_chart, 0, LV_PART_INDICATOR);
 
-	// Style lines to look professional and clean
 	lv_obj_set_style_line_width(_chart, 2, LV_PART_ITEMS);
-	lv_obj_set_style_line_opa(_chart, LV_OPA_80, LV_PART_ITEMS);
+	lv_obj_set_style_line_opa(_chart, LV_OPA_COVER, LV_PART_ITEMS);
 
-	// Add series (Actual Temp in Red/Coral, Feels Like in Violet/Lavender)
-	_ser_temp = lv_chart_add_series(_chart, lv_color_hex(0xFF453A), LV_CHART_AXIS_PRIMARY_Y);
-	_ser_feels_like = lv_chart_add_series(_chart, lv_color_hex(0xAF52DE), LV_CHART_AXIS_PRIMARY_Y);
+	// Actual Temp (#FF5252) & Feels Like (#FFB74D)
+	_ser_temp = lv_chart_add_series(_chart, lv_color_hex(WXM_HEX_RED), LV_CHART_AXIS_PRIMARY_Y);
+	_ser_feels_like = lv_chart_add_series(_chart, lv_color_hex(WXM_HEX_AMBER), LV_CHART_AXIS_PRIMARY_Y);
 
-	// Pre-fill chart with NONE initially to start clean on the right
 	for (int i = 0; i < 120; i++) {
 		lv_chart_set_next_value(_chart, _ser_temp, LV_CHART_POINT_NONE);
 		lv_chart_set_next_value(_chart, _ser_feels_like, LV_CHART_POINT_NONE);
@@ -568,52 +672,60 @@ TempDualTile& TempDualTile::create(lv_obj_t *parent)
 	memset(_temp_history, 0, sizeof(_temp_history));
 	memset(_feels_like_history, 0, sizeof(_feels_like_history));
 
-	// 2. Create Min/Mid/Max range labels (increased legibility size 14)
+	// 2. Y-axis tick labels aligned to chart band
 	_lbl_chart_max.create(_self_lv_obj)
-		.font(&UiResources::ui_font_montserrat_14)
-		.color(UI_TEXT_COLOR_LIGHT)
-		.text("30") // default for Celsius max
-		.align(LV_ALIGN_TOP_LEFT, 8, 8);
-	lv_obj_set_style_text_opa(_lbl_chart_max.self_lv_obj(), LV_OPA_60, 0);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_DIM)
+		.text("30")
+		.align(LV_ALIGN_TOP_LEFT, 12, 58);
 
 	_lbl_chart_mid.create(_self_lv_obj)
-		.font(&UiResources::ui_font_montserrat_14)
-		.color(UI_TEXT_COLOR_LIGHT)
-		.text("22") // default for Celsius mid
-		.align(LV_ALIGN_LEFT_MID, 8, -6);
-	lv_obj_set_style_text_opa(_lbl_chart_mid.self_lv_obj(), LV_OPA_60, 0);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_DIM)
+		.text("22")
+		.align(LV_ALIGN_TOP_LEFT, 12, 78)
+		.hidden(true);
 
 	_lbl_chart_min.create(_self_lv_obj)
-		.font(&UiResources::ui_font_montserrat_14)
-		.color(UI_TEXT_COLOR_LIGHT)
-		.text("15") // default for Celsius min
-		.align(LV_ALIGN_BOTTOM_LEFT, 8, -8);
-	lv_obj_set_style_text_opa(_lbl_chart_min.self_lv_obj(), LV_OPA_60, 0);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_DIM)
+		.text("15")
+		.align(LV_ALIGN_TOP_LEFT, 12, 98);
 
-	// 3. Create foreground label components on top of chart background (Color Coded!)
+	// 3. Header & footer labels
+	_lbl_title.create(_self_lv_obj)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
+		.text("#FF5252 " LV_SYMBOL_BULLET "# TEMP")
+		.align(LV_ALIGN_TOP_LEFT, 14, 11);
+	lv_label_set_recolor(_lbl_title.self_lv_obj(), true);
+	lv_obj_set_style_text_letter_space(_lbl_title.self_lv_obj(), 1, 0);
+
 	_lbl_temp.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_42_bold)
-		.color(lv_color_hex(0xFF453A)) // Coral Red
+		.color(UI_TEXT_COLOR_LIGHT)
 		.text(UI_VALUES_DEFAULT)
-		.align(LV_ALIGN_TOP_MID, 0, 18);
+		.align(LV_ALIGN_TOP_RIGHT, -14, 8);
+	lv_label_set_recolor(_lbl_temp.self_lv_obj(), true);
 
 	_lbl_feels_like_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_14)
-		.color(lv_color_hex(0xAF52DE)) // Violet (Feels Like)
-		.text("Feels Like")
-		.align(LV_ALIGN_BOTTOM_LEFT, 24, -12);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
+		.text("Feels")
+		.align(LV_ALIGN_BOTTOM_LEFT, 14, -10);
 
 	_lbl_feels_like.create(_self_lv_obj)
-		.font(&lv_font_montserrat_14)
-		.color(lv_color_hex(0xAF52DE)) // Violet (Feels Like)
+		.font(&lv_font_montserrat_12)
+		.color(lv_color_hex(WXM_HEX_AMBER))
 		.text(UI_VALUES_DEFAULT)
-		.align_to(_lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 0);
+		.align_to(_lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 
 	_lbl_min_max.create(_self_lv_obj)
-		.font(&lv_font_montserrat_14)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text("")
-		.align(LV_ALIGN_BOTTOM_RIGHT, -24, -12);
+		.align(LV_ALIGN_BOTTOM_RIGHT, -12, -10);
+	lv_label_set_recolor(_lbl_min_max.self_lv_obj(), true);
 
 	// 4. Create 20-second active background timer
 	_timer = lv_timer_create(TempDualTile::timer_cb, 20000, this);
@@ -624,7 +736,7 @@ TempDualTile& TempDualTile::create(lv_obj_t *parent)
 TempDualTile& TempDualTile::feels_like(char *feels_like)
 {
 	_lbl_feels_like.text(feels_like);
-	lv_obj_align_to(_lbl_feels_like.self_lv_obj(), _lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 0);
+	lv_obj_align_to(_lbl_feels_like.self_lv_obj(), _lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	return *this;
 }
 
@@ -637,7 +749,9 @@ TempDualTile& TempDualTile::min_max(const char *min_max)
 
 TempDualTile& TempDualTile::temp(char *value)
 {
-	_lbl_temp.text(value);
+	char formatted[32];
+	format_recolored_temp(value, formatted, sizeof(formatted));
+	_lbl_temp.text(formatted);
 	_lbl_temp.realign();
 	
 	if (_chart != NULL && value != NULL)
@@ -854,15 +968,16 @@ void TempDualTile::timer_cb(lv_timer_t *timer)
 
 TempDualTile& TempDualTile::realign_children()
 {
+	_lbl_title.realign();
 	_lbl_temp.realign();
 	_lbl_feels_like_title.realign();
-	lv_obj_align_to(_lbl_feels_like.self_lv_obj(), _lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 0);
+	lv_obj_align_to(_lbl_feels_like.self_lv_obj(), _lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	_lbl_min_max.realign();
 	_lbl_chart_max.realign();
 	_lbl_chart_mid.realign();
 	_lbl_chart_min.realign();
 	if (_chart != NULL) {
-		lv_obj_align(_chart, LV_ALIGN_CENTER, 0, 0);
+		lv_obj_align(_chart, LV_ALIGN_TOP_LEFT, 40, 64);
 	}
 	return *this;
 }
@@ -884,110 +999,115 @@ WindDualTile& WindDualTile::create(lv_obj_t *parent)
 	_parent_lv_obj = parent;
 	_self_lv_obj = lv_obj_create(_parent_lv_obj);
 	lv_obj_remove_style_all(_self_lv_obj);
-	radius(UI_SIMPLE_TILE_RADIUS);
-	color_bg(UI_SIMPLE_TILE_WIND_COLOR);
+	apply_wxm_card_surface(_self_lv_obj, WXM_HEX_SURFACE, false);
 
-	// 1. Create the chart first so it acts as background watermark and is drawn behind labels
+	// 1. Lower-band scrolling chart
 	_chart = lv_chart_create(_self_lv_obj);
 	lv_obj_remove_style_all(_chart);
-	lv_obj_set_size(_chart, 280, 134);
-	lv_obj_align(_chart, LV_ALIGN_CENTER, 0, 0);
+	lv_obj_set_size(_chart, 256, 46);
+	lv_obj_align(_chart, LV_ALIGN_TOP_LEFT, 40, 64);
 	lv_chart_set_type(_chart, LV_CHART_TYPE_LINE);
-	lv_chart_set_div_line_count(_chart, 0, 0); // Hide grid lines
-	lv_chart_set_point_count(_chart, 120);    // 120 points (40 mins history)
+	lv_chart_set_div_line_count(_chart, 3, 0);
+	lv_chart_set_point_count(_chart, 120);
 
-	// Style the chart as transparent background and borders
 	lv_obj_set_style_bg_opa(_chart, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_opa(_chart, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_pad_all(_chart, 0, LV_PART_MAIN);
+	lv_obj_set_style_line_width(_chart, 1, LV_PART_MAIN);
+	lv_obj_set_style_line_color(_chart, lv_color_hex(WXM_HEX_DIVIDER), LV_PART_MAIN);
+	lv_obj_set_style_line_dash_width(_chart, 3, LV_PART_MAIN);
+	lv_obj_set_style_line_dash_gap(_chart, 4, LV_PART_MAIN);
 
-	// Hide indicator points (the square black boxes)
 	lv_obj_set_style_size(_chart, 0, LV_PART_INDICATOR);
 
-	// Style lines to look professional and clean
 	lv_obj_set_style_line_width(_chart, 2, LV_PART_ITEMS);
+	lv_obj_set_style_line_opa(_chart, LV_OPA_COVER, LV_PART_ITEMS);
 
-	// Speed series: Glowing Neon Cyan
-	_ser_speed = lv_chart_add_series(_chart, lv_color_hex(0x00E1FF), LV_CHART_AXIS_PRIMARY_Y);
-	// Gust series: Soft Orange/Amber
-	_ser_gust = lv_chart_add_series(_chart, lv_color_hex(0xFF9F00), LV_CHART_AXIS_PRIMARY_Y);
+	// Speed (#00D5FF) & Gust (#FFD54F)
+	_ser_speed = lv_chart_add_series(_chart, lv_color_hex(WXM_HEX_CYAN), LV_CHART_AXIS_PRIMARY_Y);
+	_ser_gust = lv_chart_add_series(_chart, lv_color_hex(WXM_HEX_GOLD), LV_CHART_AXIS_PRIMARY_Y);
 
-	// Pre-fill chart with zeros to keep start drawing tidy
 	for (int i = 0; i < 120; i++) {
 		lv_chart_set_next_value(_chart, _ser_speed, 0);
 		lv_chart_set_next_value(_chart, _ser_gust, 0);
 	}
 	lv_chart_refresh(_chart);
 
-	// 2. Create Min/Mid/Max range labels at Left
+	// 2. Y-axis tick labels aligned to chart band
 	_lbl_chart_max.create(_self_lv_obj)
-		.font(&UiResources::ui_font_montserrat_14)
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
-		.text("15") // default for m/s
-		.align(LV_ALIGN_TOP_LEFT, 8, 8);
-	lv_obj_set_style_text_opa(_lbl_chart_max.self_lv_obj(), LV_OPA_60, 0); // elegant transparency
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_DIM)
+		.text("15")
+		.align(LV_ALIGN_TOP_LEFT, 12, 58);
 
 	_lbl_chart_mid.create(_self_lv_obj)
-		.font(&UiResources::ui_font_montserrat_14)
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_DIM)
 		.text("7")
-		.align(LV_ALIGN_LEFT_MID, 8, -6);
-	lv_obj_set_style_text_opa(_lbl_chart_mid.self_lv_obj(), LV_OPA_60, 0); // elegant transparency
+		.align(LV_ALIGN_TOP_LEFT, 12, 78)
+		.hidden(true);
 
 	_lbl_chart_min.create(_self_lv_obj)
-		.font(&UiResources::ui_font_montserrat_14)
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_DIM)
 		.text("0")
-		.align(LV_ALIGN_BOTTOM_LEFT, 8, -8);
-	lv_obj_set_style_text_opa(_lbl_chart_min.self_lv_obj(), LV_OPA_60, 0); // elegant transparency
+		.align(LV_ALIGN_TOP_LEFT, 12, 98);
 
-	// 3. Create foreground label components on top of chart background
+	// 3. Top-left stacked metric labels & top-right value
 	_lbl_title_separator.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
-		.text("\\")
-		.align(LV_ALIGN_TOP_MID, 0, 12);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_DIM)
+		.text("")
+		.align(LV_ALIGN_TOP_LEFT, 14, 11)
+		.hidden(true);
 
 	_lbl_title_wind.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(lv_color_hex(0x00E1FF)) // glowing cyan speed color
-		.text("Wind")
-		.align_to(_lbl_title_separator.self_lv_obj(), LV_ALIGN_OUT_LEFT_MID, -4, 0);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
+		.text("#00D5FF " LV_SYMBOL_BULLET "# WIND")
+		.align(LV_ALIGN_TOP_LEFT, 14, 11);
+	lv_label_set_recolor(_lbl_title_wind.self_lv_obj(), true);
+	lv_obj_set_style_text_letter_space(_lbl_title_wind.self_lv_obj(), 1, 0);
 
 	_lbl_title_gust.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(lv_color_hex(0xFF9F00)) // warning orange gust color
-		.text("Gust")
-		.align_to(_lbl_title_separator.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
+		.text("#FFD54F " LV_SYMBOL_BULLET "# GUST")
+		.align(LV_ALIGN_TOP_LEFT, 14, 29);
+	lv_label_set_recolor(_lbl_title_gust.self_lv_obj(), true);
+	lv_obj_set_style_text_letter_space(_lbl_title_gust.self_lv_obj(), 1, 0);
 
 	_lbl_direction_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_14)
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text("Dir")
-		.align(LV_ALIGN_BOTTOM_LEFT, 24, -12);
+		.align(LV_ALIGN_BOTTOM_LEFT, 14, -10);
 
 	_lbl_direction.create(_self_lv_obj)
-		.font(&lv_font_montserrat_14)
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_LIGHT)
 		.text("-")
-		.align_to(_lbl_direction_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 0);
+		.align_to(_lbl_direction_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 
 	_lbl_peak_gust.create(_self_lv_obj)
-		.font(&lv_font_montserrat_14)
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+		.font(&lv_font_montserrat_12)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text("")
-		.align(LV_ALIGN_BOTTOM_RIGHT, -24, -12);
-
-	_lbl_speed_and_gust.create(_self_lv_obj)
-		.style(UiThemeWxm::get_style_heading_1())
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
-		.text("--\\--")
-		.align(LV_ALIGN_CENTER, -15, 0);
+		.align(LV_ALIGN_BOTTOM_RIGHT, -12, -10);
+	lv_label_set_recolor(_lbl_peak_gust.self_lv_obj(), true);
 
 	_lbl_units.create(_self_lv_obj)
-		.font(&UiResources::ui_font_montserrat_14) // keep units font small
-		.color(UI_SIMPLE_TILE_WIND_TEXT_COLOR)
+		.font(&lv_font_montserrat_14)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text(UI_VALUES_DEFAULT)
-		.align_to(_lbl_speed_and_gust.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, -8);
+		.align(LV_ALIGN_TOP_RIGHT, -14, 27);
+
+	_lbl_speed_and_gust.create(_self_lv_obj)
+		.style(UiThemeWxm::get_style_heading_2())
+		.color(UI_TEXT_COLOR_LIGHT)
+		.text("-- #5B6B80 /# --")
+		.align_to(_lbl_units.self_lv_obj(), LV_ALIGN_OUT_LEFT_BOTTOM, -5, 4);
+	lv_label_set_recolor(_lbl_speed_and_gust.self_lv_obj(), true);
 
 	// 4. Create the 20-second active timer
 	_timer = lv_timer_create(WindDualTile::timer_cb, 20000, this);
@@ -998,7 +1118,7 @@ WindDualTile& WindDualTile::create(lv_obj_t *parent)
 WindDualTile& WindDualTile::direction(const char *direction)
 {
 	_lbl_direction.text(direction);
-	lv_obj_align_to(_lbl_direction.self_lv_obj(), _lbl_direction_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 0);
+	lv_obj_align_to(_lbl_direction.self_lv_obj(), _lbl_direction_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	return *this;
 }
 
@@ -1012,8 +1132,8 @@ WindDualTile& WindDualTile::peak_gust(const char *peak_gust)
 WindDualTile& WindDualTile::speed_and_gust(const char *speed_and_gust)
 {
 	_lbl_speed_and_gust.text(speed_and_gust);
-	_lbl_speed_and_gust.realign();
 	_lbl_units.realign();
+	_lbl_speed_and_gust.realign();
 	return *this;
 }
 
@@ -1118,8 +1238,8 @@ WindDualTile& WindDualTile::units(const char *units)
 			_lbl_chart_min.realign();
 		}
 	}
-	_lbl_speed_and_gust.realign();
 	_lbl_units.realign();
+	_lbl_speed_and_gust.realign();
 	return *this;
 }
 
@@ -1257,15 +1377,15 @@ WindDualTile& WindDualTile::realign_children()
 	_lbl_title_wind.realign();
 	_lbl_title_gust.realign();
 	_lbl_direction_title.realign();
-	lv_obj_align_to(_lbl_direction.self_lv_obj(), _lbl_direction_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 0);
+	lv_obj_align_to(_lbl_direction.self_lv_obj(), _lbl_direction_title.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	_lbl_peak_gust.realign();
-	_lbl_speed_and_gust.realign();
 	_lbl_units.realign();
+	_lbl_speed_and_gust.realign();
 	_lbl_chart_max.realign();
 	_lbl_chart_mid.realign();
 	_lbl_chart_min.realign();
 	if (_chart != NULL) {
-		lv_obj_align(_chart, LV_ALIGN_CENTER, 0, 0);
+		lv_obj_align(_chart, LV_ALIGN_TOP_LEFT, 40, 64);
 	}
 	return *this;
 }
@@ -1274,12 +1394,13 @@ SettingsSectionComponent& SettingsSectionComponent::create(lv_obj_t *parent)
 {
 	_parent_lv_obj = parent;
 	_self_lv_obj = lv_obj_create(parent);
+	lv_obj_remove_style_all(_self_lv_obj);
+	apply_wxm_card_surface(_self_lv_obj, WXM_HEX_SURFACE, false);
 	_lbl_info.create(_self_lv_obj)
-		.font(&lv_font_montserrat_14)
-		.align(LV_ALIGN_TOP_LEFT, 20, 10)
-		.color(lv_color_white());
-	radius(UI_ITEM_RADIUS);
-	color_bg(UI_COLOR_PRIMARY_DARK);
+		.font(&lv_font_montserrat_12)
+		.align(LV_ALIGN_TOP_LEFT, 16, 12)
+		.color(UI_TEXT_COLOR_MUTED);
+	lv_obj_set_style_text_letter_space(_lbl_info.self_lv_obj(), 1, 0);
 	return *this;
 }
 
@@ -1298,17 +1419,19 @@ SettingsSectionComponent& SettingsSectionComponent::realign_children()
 SettingsButtonComponent& SettingsButtonComponent::create(lv_obj_t *parent)
 {
 	SettingsItemBase::create(parent);
+	SettingsItemBase::set_chevron_enabled(true);
 	return *this;
 }
 
 SettingsInfoComponent& SettingsInfoComponent::create(lv_obj_t *parent)
 {
-	SettingsItemBase::TITLE_Y_OFF = -12;
+	SettingsItemBase::TITLE_Y_OFF = -11;
 	SettingsItemBase::create(parent);
 	clickable(false);
 	_lbl_info.create(_self_lv_obj)
+		.font(&lv_font_montserrat_14)
 		.align(LV_ALIGN_LEFT_MID, TITLE_X_OFF, -TITLE_Y_OFF)
-		.color(UI_COLOR_SECONDARY_DARK);
+		.color(UI_TEXT_COLOR_MUTED);
 	return *this;
 }
 
@@ -1329,45 +1452,42 @@ SettingsDropDownComponent& SettingsDropDownComponent::create(lv_obj_t *parent)
 {
 	SettingsItemBase::TITLE_Y_OFF = -10;
 	SettingsItemBase::create(parent);
+	SettingsItemBase::set_chevron_enabled(true);
 
 	_lv_dropdown = lv_dropdown_create(_self_lv_obj);	
 	lv_obj_clear_flag(_lv_dropdown, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_remove_style_all(_lv_dropdown);
 	lv_obj_set_style_pad_all(_lv_dropdown, 0, LV_PART_MAIN);
-	lv_obj_set_style_pad_top(_lv_dropdown, 35, LV_PART_MAIN);
-	// lv_obj_set_style_pad_left(_lv_dropdown, 15, LV_PART_MAIN);
+	lv_obj_set_style_pad_top(_lv_dropdown, 34, LV_PART_MAIN);
 	lv_dropdown_set_symbol(_lv_dropdown, "");
 	lv_obj_set_style_text_font(_lv_dropdown, &lv_font_montserrat_14, 0);
-	lv_obj_set_style_text_color(_lv_dropdown, UI_COLOR_SECONDARY_DARK, 0);
+	lv_obj_set_style_text_color(_lv_dropdown, UI_TEXT_COLOR_MUTED, 0);
 
 	lv_obj_t *list = lv_dropdown_get_list(_lv_dropdown);
 	lv_obj_remove_style_all(list);
 	lv_obj_set_style_max_height(list, 3*51, LV_PART_MAIN);
 	lv_obj_set_style_pad_all(list, 15, LV_PART_MAIN | LV_STATE_DEFAULT);
 	lv_obj_set_style_clip_corner(list, true, LV_PART_MAIN);
-	lv_obj_set_style_radius(list, UI_ITEM_RADIUS, LV_PART_MAIN);	
-	// lv_obj_set_style_outline_width(list, 10, LV_PART_MAIN);
-	lv_obj_set_style_bg_color(list, lv_color_lighten(lv_color_hex(0x1D1E2C), 20), LV_PART_SELECTED);
-	lv_obj_set_style_bg_color(list, lv_color_hex(0x353752), LV_PART_SELECTED | LV_STATE_CHECKED);
-	lv_obj_set_style_bg_color(list, lv_color_hex(0x1D1E2C), LV_PART_MAIN);
+	lv_obj_set_style_radius(list, UI_ITEM_RADIUS, LV_PART_MAIN);
+	lv_obj_set_style_border_width(list, 1, LV_PART_MAIN);
+	lv_obj_set_style_border_color(list, lv_color_hex(WXM_HEX_BORDER), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(list, lv_color_hex(WXM_HEX_SURFACE_2), LV_PART_SELECTED);
+	lv_obj_set_style_bg_color(list, lv_color_hex(WXM_HEX_CYAN_TINT), LV_PART_SELECTED | LV_STATE_CHECKED);
+	lv_obj_set_style_bg_color(list, lv_color_hex(WXM_HEX_SURFACE), LV_PART_MAIN);
 	lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
 	lv_obj_set_style_bg_color(list, UI_COLOR_SECONDARY_DARK, LV_PART_SCROLLBAR);
 	lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SCROLLBAR);
-	lv_obj_set_style_width(list, UI_ITEM_RADIUS, LV_PART_SCROLLBAR);	
-	lv_obj_set_style_radius(list, UI_ITEM_RADIUS, LV_PART_SCROLLBAR);
+	lv_obj_set_style_width(list, 4, LV_PART_SCROLLBAR);	
+	lv_obj_set_style_radius(list, 2, LV_PART_SCROLLBAR);
 	lv_obj_set_style_pad_top(list, 3, LV_PART_SCROLLBAR);
 	lv_obj_set_style_pad_bottom(list, 3, LV_PART_SCROLLBAR);
 	lv_obj_set_style_pad_right(list, 3, LV_PART_SCROLLBAR);
 	lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SELECTED);
 	lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SELECTED | LV_STATE_CHECKED);
 	lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_MAIN);
-	lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SCROLLBAR);
 	lv_obj_set_style_text_font(list, &lv_font_montserrat_18, LV_PART_MAIN);
-	lv_obj_set_style_text_color(list, lv_color_white(), LV_PART_MAIN);
+	lv_obj_set_style_text_color(list, UI_TEXT_COLOR_LIGHT, LV_PART_MAIN);
 	lv_obj_set_style_text_line_space(list, 30, LV_PART_MAIN);
-	// lv_obj_set_style_shadow_color(list, lv_color_black(), LV_PART_MAIN);
-	// lv_obj_set_style_shadow_opa(list, 10, LV_PART_MAIN);
-	// lv_obj_set_style_shadow_spread(list, 10, LV_PART_MAIN);
 	lv_obj_set_size(_lv_dropdown, 368, 62);	
 	lv_obj_align(_lv_dropdown, LV_ALIGN_LEFT_MID, TITLE_X_OFF, 0);
 	lv_obj_add_event_cb(_self_lv_obj, [](lv_event_t *event) {
@@ -1539,9 +1659,8 @@ ButtonComponent& ButtonComponent::create(lv_obj_t *parent)
 	_parent_lv_obj = parent;
 	_self_lv_obj = lv_btn_create(parent);
 	lv_obj_remove_style_all(_self_lv_obj);
-	_lbl_title.create(_self_lv_obj).font(&lv_font_montserrat_18).color(UI_COLOR_PRIMARY_DARK).align(LV_ALIGN_CENTER, 0, 0);
-	color_bg(lv_color_hex(0xB8C6FF)).color_bg_clicked(lv_color_hex(0x8a94bf)).border_width(0).border_color(lv_color_hex(0xB8C6FF)).radius(6);
-	// lv_obj_set_drag_parent(_self_lv_obj, true);
+	_lbl_title.create(_self_lv_obj).font(&lv_font_montserrat_18).color(UI_COLOR_BG_DARK).align(LV_ALIGN_CENTER, 0, 0);
+	color_bg(lv_color_hex(WXM_HEX_CYAN)).color_bg_clicked(lv_color_hex(WXM_HEX_CYAN_BORDER)).border_width(0).border_color(lv_color_hex(WXM_HEX_CYAN)).radius(10);
 	return *this;
 }
 
@@ -1591,7 +1710,7 @@ ButtonComponent& ButtonComponent::realign_children()
 QrCodeComponent& QrCodeComponent::create(lv_obj_t *parent)
 {
 	_parent_lv_obj = parent;
-	_self_lv_obj = lv_qrcode_create(_parent_lv_obj, 146, lv_color_hex(0xFEFBFF), UI_COLOR_BG_DARK);
+	_self_lv_obj = lv_qrcode_create(_parent_lv_obj, 146, UI_TEXT_COLOR_LIGHT, UI_COLOR_PRIMARY_DARK);
 	return *this;
 }
 

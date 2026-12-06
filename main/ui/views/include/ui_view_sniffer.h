@@ -64,6 +64,7 @@ class View : public UiTypes::ContainerBase<View>
 	lv_obj_t * get_popups_layer();
 	void set_background_touch(bool flag);
 	void update_ai_button_visibility(bool visible);
+	void refresh_detailed_precip_footer();
 
 	UiViewTiles::View _view_tiles;
 	UiViewDetailed::View _view_detailed;
@@ -87,8 +88,15 @@ class View : public UiTypes::ContainerBase<View>
 
 	lv_obj_t *_layer_popups;
 	lv_obj_t *_btn_ai_quick = nullptr;
+	lv_obj_t *_lbl_ai_quick = nullptr;
+	int8_t _last_ai_conn_state = -1;
 	float _last_dew;
 	char _last_dew_units[8];
+	bool _has_precip_live = false;
+	float _last_precip_rate = 0.0f;
+	bool _has_precip_rate_max = false;
+	float _last_precip_rate_max_mm = 0.0f;
+	char _last_precip_units[8] = "mm";
 	char _station_radio_info[80] = {};
 };
 

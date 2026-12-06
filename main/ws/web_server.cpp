@@ -241,29 +241,131 @@ void log_tx_packet(const uint8_t *payload, uint16_t len, uint32_t freq_hz,
 #ifdef WXM_KEEP_UNCOMPRESSED_DASHBOARD_HTML
 static const char g_dashboard_html[] = R"html(
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WeatherXM Gateway - Console</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 598 377'%3E%3Cpath opacity='.6' d='M108.6 188.9L162.9 282.9H54.3L108.6 188.9Z' fill='%232F74DC'/%3E%3Cpath opacity='.4' d='M108.6 188.9L54.3 94.8H162.9L108.6 188.9Z' fill='%232F74DC'/%3E%3Cpath opacity='.7' d='M108.6 188.9L162.9 94.8L217.2 188.9H108.6Z' fill='%232F74DC'/%3E%3Cpath opacity='.95' d='M271.6 94.8L217.3 .8H325.9L271.6 94.8Z' fill='%23317AE8'/%3E%3Cpath opacity='.9' d='M597.7 94.8H489.1L543.4 .8L597.7 94.8Z' fill='%23317AE8'/%3E%3Cpath opacity='.75' d='M597.7 94.8L543.4 188.9L489.1 94.8H597.7Z' fill='%232761B7'/%3E%3Cpath opacity='.95' d='M434.7 .8H543.3L489 94.8L434.7 .8Z' fill='%23317AE8'/%3E%3Cpath opacity='.65' d='M434.7 188.9L380.4 282.9L326.1 188.9H434.7Z' fill='%2322549F'/%3E%3Cpath opacity='.55' d='M271.6 282.9L325.9 377H217.3L271.6 282.9Z' fill='%232F74DC'/%3E%3Cpath opacity='.55' d='M108.6 377L54.3 282.9H162.9L108.6 377Z' fill='%232761B7'/%3E%3C/svg%3E">
     <link rel="help" type="text/markdown" href="/llms.txt" title="LLM & Agent Documentation">
     <link rel="alternate" type="text/markdown" href="/SKILL.md" title="Agent Skill Pack (SKILL.md)">
     <link rel="alternate" type="application/json" href="/status" title="Current Status JSON">
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('wxm_theme');
+                document.documentElement.dataset.theme = (saved === 'light') ? 'light' : 'dark';
+            } catch (e) {
+                document.documentElement.dataset.theme = 'dark';
+            }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/uPlot.min.css">
     <script src="/uPlot.iife.min.js"></script>
     <style>
-        :root {
-            --bg-color: #0b0f19;
-            --card-bg: rgba(255, 255, 255, 0.03);
-            --card-border: rgba(255, 255, 255, 0.08);
-            --glass-blur: blur(12px);
-            --primary: #00d2ff;
-            --secondary: #00f2fe;
-            --accent-green: #00f5a0;
-            --accent-red: #ff416c;
-            --text-color: #f1f3f9;
-            --text-muted: #8c9cb2;
+        /* WeatherXM Branding v1.2 — Midnight Dark (Default) */
+        :root,
+        [data-theme="dark"] {
+            color-scheme: dark;
+            --wxm-zenith: #317AE8;
+            --wxm-beacon: #2F74DC;
+            --wxm-horizon: #2761B7;
+            --wxm-deep-sky: #22549F;
+            --wxm-storm: #1A407A;
+            --wxm-midnight: #132C51;
+
+            --bg-color: #0E1624;
+            --sidebar-bg: #132C51;
+            --card-bg: #152236;
+            --card-alt-bg: #0C1422;
+            --card-border: #223B61;
+            --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+            --glass-blur: none;
+
+            --primary: #2F74DC;
+            --primary-hover: #2761B7;
+            --secondary: #317AE8;
+            --accent-blue: #317AE8;
+            --accent-green: #1E8E5A;
+            --accent-green-fg: #4ADE9A;
+            --accent-warn: #DC9A0E;
+            --accent-red: #CE4034;
+
+            --text-color: #FFFFFF;
+            --text: #FFFFFF;
+            --text-muted: #9AA5B5;
+            --wxm-wordmark: #FFFFFF;
+
+            --input-bg: #0C1422;
+            --code-bg: #0B1220;
+            --code-fg: #E4E9F0;
+            --surface-hover: rgba(255, 255, 255, 0.05);
+            --active-nav-bg: rgba(49, 122, 232, 0.22);
+            --active-nav-border: #317AE8;
+            --active-nav-fg: #FFFFFF;
+
+            /* 1:1 Weather Variable Color Coding (Midnight Dark) */
+            --wx-temp: #E05246;
+            --wx-feels: #E59A38;
+            --wx-hum: #29A875;
+            --wx-wind: #38A3E8;
+            --wx-gust: #EAB308;
+            --wx-precip: #317AE8;
+            --wx-precip-total: #52B8F2;
+            --wx-press: #9B7BEA;
+            --wx-solar: #F08C2E;
+            --wx-dir: #B088F9;
+            --wx-dew: #52B8F2;
+        }
+
+        /* WeatherXM Branding v1.2 — Paper Light */
+        [data-theme="light"] {
+            color-scheme: light;
+            --bg-color: #F7F9FC;
+            --sidebar-bg: #FFFFFF;
+            --card-bg: #FFFFFF;
+            --card-alt-bg: #F7F9FC;
+            --card-border: #E4E9F0;
+            --card-shadow: 0 1px 3px rgba(19, 44, 81, 0.08), 0 4px 12px rgba(19, 44, 81, 0.06);
+            --glass-blur: none;
+
+            --primary: #2F74DC;
+            --primary-hover: #2761B7;
+            --secondary: #2761B7;
+            --accent-blue: #2F74DC;
+            --accent-green: #1E8E5A;
+            --accent-green-fg: #1E8E5A;
+            --accent-warn: #DC9A0E;
+            --accent-red: #CE4034;
+
+            --text-color: #10151E;
+            --text: #10151E;
+            --text-muted: #4B5668;
+            --wxm-wordmark: #10151E;
+
+            --input-bg: #FFFFFF;
+            --code-bg: #F1F5FB;
+            --code-fg: #10151E;
+            --surface-hover: rgba(19, 44, 81, 0.04);
+            --active-nav-bg: #EAF1FC;
+            --active-nav-border: #2F74DC;
+            --active-nav-fg: #132C51;
+
+            /* 1:1 Weather Variable Color Coding (Paper Light) */
+            --wx-temp: #CE4034;
+            --wx-feels: #C97E18;
+            --wx-hum: #1E8E5A;
+            --wx-wind: #2284C9;
+            --wx-gust: #C78E06;
+            --wx-precip: #2F74DC;
+            --wx-precip-total: #2284C9;
+            --wx-press: #7B5AD1;
+            --wx-solar: #D47114;
+            --wx-dir: #7B5AD1;
+            --wx-dew: #2761B7;
         }
 
         @property --fade-start {
@@ -293,15 +395,17 @@ static const char g_dashboard_html[] = R"html(
         }
 
         body {
-            font-family: 'Outfit', sans-serif;
+            font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background-color: var(--bg-color);
-            background-image: 
-                radial-gradient(at 0% 0%, rgba(0, 210, 255, 0.1) 0px, transparent 50%),
-                radial-gradient(at 100% 100%, rgba(0, 242, 254, 0.08) 0px, transparent 50%);
             color: var(--text-color);
             min-height: 100dvh;
             margin: 0;
             padding: 0;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        code, pre, .font-mono {
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
 
         /* Option 1 Left Sidebar App Shell */
@@ -318,7 +422,7 @@ static const char g_dashboard_html[] = R"html(
             block-size: 100dvh;
             overflow-y: auto;
             padding: 1rem 0.8rem;
-            background: rgba(8, 12, 22, 0.94);
+            background: var(--sidebar-bg);
             border-inline-end: 1px solid var(--card-border);
             display: flex;
             flex-direction: column;
@@ -335,16 +439,9 @@ static const char g_dashboard_html[] = R"html(
         }
 
         .sidebar-brand-mark {
-            inline-size: 34px;
-            block-size: 34px;
-            border-radius: 9px;
-            background: linear-gradient(135deg, rgba(0, 210, 255, 0.22), rgba(0, 245, 160, 0.18));
-            border: 1px solid rgba(0, 210, 255, 0.35);
-            display: grid;
-            place-items: center;
-            font-weight: 800;
-            font-size: 0.85rem;
-            color: var(--primary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
             flex-shrink: 0;
         }
 
@@ -356,15 +453,6 @@ static const char g_dashboard_html[] = R"html(
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-        }
-
-        .sidebar-brand-sub {
-            font-size: 0.7rem;
-            color: var(--text-muted);
-            margin-block-start: 0.12rem;
-            display: flex;
-            align-items: center;
-            gap: 0.35rem;
         }
 
         .side-nav-section {
@@ -407,27 +495,28 @@ static const char g_dashboard_html[] = R"html(
             font-weight: 600;
             text-align: start;
             cursor: pointer;
-            transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+            transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
         }
 
         .side-nav-btn:hover:not([aria-current="page"]),
         .drawer-nav-btn:hover:not([aria-current="page"]) {
-            background: rgba(255, 255, 255, 0.04);
+            background: var(--surface-hover);
             color: var(--text-color);
         }
 
         .side-nav-btn[aria-current="page"],
         .drawer-nav-btn[aria-current="page"] {
-            background: rgba(0, 210, 255, 0.11);
-            color: #ffffff;
-            border-color: rgba(0, 210, 255, 0.22);
-            border-inline-start: 3px solid var(--primary);
+            background: var(--active-nav-bg);
+            color: var(--active-nav-fg);
+            border-color: var(--active-nav-border);
+            border-inline-start: 3px solid var(--active-nav-border);
         }
 
         .side-nav-btn:focus-visible,
         .drawer-nav-btn:focus-visible,
-        .mobile-menu-btn:focus-visible {
-            outline: 2px solid var(--primary);
+        .mobile-menu-btn:focus-visible,
+        .theme-toggle-btn:focus-visible {
+            outline: 2px solid var(--wxm-zenith);
             outline-offset: 2px;
         }
 
@@ -446,12 +535,19 @@ static const char g_dashboard_html[] = R"html(
             min-inline-size: 0;
         }
 
+        .nav-svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+            opacity: 0.88;
+        }
+
         .side-nav-pill {
             font-size: 0.64rem;
             font-weight: 700;
-            padding: 0.1rem 0.42rem;
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.07);
+            padding: 0.12rem 0.44rem;
+            border-radius: 4px;
+            background: var(--surface-hover);
             color: var(--text-muted);
             white-space: nowrap;
         }
@@ -476,17 +572,70 @@ static const char g_dashboard_html[] = R"html(
             text-align: center;
             font-size: 0.7rem;
             font-weight: 600;
-            font-family: monospace;
-            color: var(--accent-green);
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            color: var(--text-muted);
             text-decoration: none;
             padding: 0.28rem 0.4rem;
             border-radius: 6px;
-            background: rgba(0, 245, 160, 0.07);
-            border: 1px solid rgba(0, 245, 160, 0.22);
+            background: rgba(47, 116, 220, 0.10);
+            border: 1px solid var(--card-border);
+            transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
         }
 
         .sidebar-quick-link:hover {
-            background: rgba(0, 245, 160, 0.15);
+            background: rgba(47, 116, 220, 0.22);
+            border-color: var(--primary);
+            color: var(--text-color);
+        }
+
+        .wxm-header-logo {
+            display: inline-flex;
+            align-items: center;
+            color: var(--wxm-wordmark);
+            text-decoration: none;
+            flex-shrink: 0;
+            padding-inline-start: 0.65rem;
+            border-inline-start: 1px solid var(--card-border);
+            line-height: 0;
+            transition: opacity 0.16s ease;
+        }
+
+        .wxm-header-logo:hover {
+            opacity: 0.82;
+        }
+
+        .wxm-header-logo:focus-visible {
+            outline: 2px solid var(--wxm-zenith);
+            outline-offset: 4px;
+            border-radius: 4px;
+        }
+
+        .theme-toggle-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.32rem 0.62rem;
+            border-radius: 8px;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            color: var(--text-color);
+            font-family: inherit;
+            font-size: 0.74rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+            white-space: nowrap;
+        }
+
+        .theme-toggle-btn:hover {
+            border-color: var(--primary);
+            background: var(--surface-hover);
+        }
+
+        .theme-toggle-btn svg {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
         }
 
         .app-main {
@@ -560,7 +709,7 @@ static const char g_dashboard_html[] = R"html(
             gap: 0.95rem;
             height: 100svh;
             padding: 0.95rem 0.85rem;
-            background: #0c111e;
+            background: var(--sidebar-bg);
             border-inline-end: 1px solid var(--card-border);
             color: var(--text-color);
             overflow-y: auto;
@@ -611,8 +760,7 @@ static const char g_dashboard_html[] = R"html(
                 block-size: 3.1rem;
                 max-block-size: 11svh;
                 padding: 0 0.85rem;
-                background: rgba(11, 15, 25, 0.92);
-                backdrop-filter: blur(10px);
+                background: var(--sidebar-bg);
                 border-block-end: 1px solid var(--card-border);
                 transition: transform 0.2s ease;
             }
@@ -851,24 +999,137 @@ static const char g_dashboard_html[] = R"html(
             overflow: hidden;
         }
 
+        /* Display Testbench: example chips + true-scale 480x480 LCD stage */
+        .tb-ex-chip { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); color: var(--text-muted); font-family: inherit; font-size: 0.75rem; font-weight: 600; padding: 0.28rem 0.7rem; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+        .tb-ex-chip:hover { border-color: rgba(0,213,255,0.5); color: var(--text-color); }
+        .tb-ex-chip.active { background: rgba(0,213,255,0.16); border-color: #00D5FF; color: #00D5FF; }
+        .ai-roster-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 0.15rem; border-top: 1px solid var(--card-border); }
+        .ai-roster-row:first-child { border-top: none; }
+        .ai-roster-row.off .ai-roster-main { opacity: 0.55; }
+        .ai-roster-dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.22); }
+        .ai-roster-dot.live { background: #00f5a0; box-shadow: 0 0 0 3px rgba(0,245,160,0.16); }
+        .ai-roster-main { flex: 1 1 auto; min-width: 0; }
+        .ai-roster-name { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-weight: 700; font-size: 0.9rem; color: var(--text-color); overflow-wrap: anywhere; }
+        .ai-roster-badge { font-size: 0.64rem; font-weight: 700; padding: 0.1rem 0.42rem; border-radius: 999px; white-space: nowrap; background: rgba(167,139,250,0.14); border: 1px solid rgba(167,139,250,0.4); color: #a78bfa; }
+        .ai-roster-badge.lan { background: rgba(0,210,255,0.12); border-color: rgba(0,210,255,0.4); color: #00d2ff; }
+        .ai-roster-sub { font-size: 0.74rem; color: var(--text-muted); margin-top: 0.12rem; overflow-wrap: anywhere; }
+        .ai-roster-act { flex: 0 0 auto; background: transparent; border: 1px solid var(--card-border); color: var(--text-color); font-family: inherit; font-weight: 600; font-size: 0.74rem; padding: 0.36rem 0.75rem; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+        .ai-roster-act:hover:not(:disabled) { border-color: rgba(255,82,82,0.6); color: #ff6b6b; }
+        .ai-roster-act:disabled { opacity: 0.5; cursor: not-allowed; }
+        .ai-roster-note { font-size: 0.76rem; color: var(--text-muted); padding: 0.6rem 0.15rem; border-top: 1px solid var(--card-border); }
+        .ai-roster-note:first-child { border-top: none; }
+        .ai-roster-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; padding: 0.5rem 0.15rem; font-size: 0.84rem; color: var(--text-muted); }
+        .ai-danger-link { background: none; border: none; padding: 0; font-family: inherit; font-size: 0.72rem; color: #ff6b6b; opacity: 0.8; cursor: pointer; text-decoration: underline; }
+        .ai-danger-link:hover { opacity: 1; }
+        #hs-ai-chip { cursor: pointer; }
+        #hs-ai-chip:hover b, #hs-ai-chip:focus-visible b { text-decoration: underline; }
+        #tb-ai-primary-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .tb-pill { display: inline-flex; align-items: center; font-size: 0.72rem; font-weight: 600; padding: 0.22rem 0.6rem; border-radius: 999px; white-space: nowrap; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: var(--text-muted); }
+        .tb-pill.ok { background: rgba(0,245,160,0.13); border-color: rgba(0,245,160,0.4); color: #00f5a0; }
+        .tb-pill.cloud { background: rgba(167,139,250,0.14); border-color: rgba(167,139,250,0.45); color: #a78bfa; }
+        #tb-ai-prompt:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+        .tb-hl { box-shadow: 0 0 0 2px rgba(0,213,255,0.55); border-color: #00D5FF !important; color: #00D5FF !important; }
+        .tb-flash { animation: tb-flash 0.9s ease-out 1; }
+        @keyframes tb-flash { 0% { background: rgba(255,193,7,0.35); } 100% { background: transparent; } }
+        .lcd-preview-frame.lcd-true { max-inline-size: 312px; padding: 10px; box-sizing: border-box; display: block; }
+        .lcd-stage-wrap { position: relative; inline-size: 100%; aspect-ratio: 1 / 1; overflow: hidden; border-radius: 8px; background: #05080E; }
+        .lcd-stage { position: absolute; inset-block-start: 0; left: 0; width: 480px; height: 480px; transform-origin: 0 0; overflow: hidden; direction: ltr; text-align: left; font-family: Montserrat, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; color: #E6EDF3; line-height: 1.25; }
+        .lcd-stage * { box-sizing: border-box; }
+        .lcd-abs { position: absolute; }
+        .lcd-ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lcd-home { position: absolute; inset: 0; background: #0B0F19; padding: 22px; }
+        .lcd-home-dim { position: absolute; inset: 0; background: rgba(5,8,14,0.8); }
+        .lcd-home-top { display: flex; justify-content: space-between; font-size: 14px; color: #8C9CB2; font-weight: 600; }
+        .lcd-home-temp { font-size: 92px; font-weight: 800; color: #E6EDF3; margin-top: 34px; line-height: 1; }
+        .lcd-home-cap { font-size: 15px; color: #8C9CB2; margin-top: 8px; }
+        .lcd-home-row { position: absolute; left: 22px; right: 22px; bottom: 74px; display: flex; gap: 12px; }
+        .lcd-home-tile { flex: 1 1 0; min-width: 0; background: #131A24; border: 1px solid #243540; border-radius: 12px; padding: 12px 14px; }
+        .lcd-home-tile small { display: block; font-size: 12px; color: #8C9CB2; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
+        .lcd-home-tile b { font-size: 26px; color: #E6EDF3; }
+        .lcd-home-note { position: absolute; left: 22px; right: 22px; bottom: 26px; font-size: 14px; color: #00F5A0; text-align: center; font-weight: 600; }
+        .lcd-card { position: absolute; left: 24px; top: 92px; width: 432px; height: 304px; background: #131A24; border: 1px solid #0B6F86; border-radius: 16px; overflow: hidden; }
+        .lcd-card-bar { position: absolute; left: 0; top: 0; width: 432px; height: 3px; }
+        .lcd-card-pill { position: absolute; left: 22px; top: 22px; height: 22px; line-height: 20px; padding: 0 10px; border: 1px solid; border-radius: 11px; font-size: 12px; letter-spacing: 1px; }
+        .lcd-card-title { position: absolute; left: 22px; top: 56px; width: 388px; font-size: 24px; color: #E6EDF3; }
+        .lcd-card-div { position: absolute; left: 22px; top: 96px; width: 388px; height: 1px; background: #1C2733; }
+        .lcd-card-body { position: absolute; left: 22px; top: 110px; width: 388px; max-height: 118px; overflow: hidden; font-size: 18px; color: #E6EDF3; line-height: 1.3; }
+        .lcd-card-btn { position: absolute; right: 20px; bottom: 22px; width: 118px; height: 44px; border-radius: 10px; background: #00D5FF; color: #0B0F19; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+        .lcd-ask { position: absolute; inset: 0; background: #0B0F19; }
+        .lcd-ask-badge { position: absolute; left: 24px; top: 24px; font-size: 14px; letter-spacing: 1px; color: #00D5FF; }
+        .lcd-ask-title { position: absolute; left: 24px; top: 52px; width: 432px; font-size: 28px; color: #E6EDF3; }
+        .lcd-ask-box { position: absolute; left: 20px; top: 116px; width: 440px; background: #131A24; border: 1px solid #243540; border-radius: 12px; padding: 18px; overflow: hidden; font-size: 20px; color: #E6EDF3; line-height: 1.3; }
+        .lcd-ask-row { position: absolute; left: 20px; bottom: 20px; width: 440px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .lcd-ask-row.grid4 { flex-wrap: wrap; align-content: space-between; row-gap: 10px; }
+        .lcd-ask-btn { border: 1px solid; border-radius: 12px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 6px; overflow: hidden; line-height: 1.15; }
+
         header {
             width: 100%;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            gap: 0.75rem;
-            flex-wrap: wrap;
+            gap: 0.65rem 1rem;
+            flex-wrap: nowrap;
             margin-bottom: 0.75rem;
             padding-bottom: 0.5rem;
             border-bottom: 1px solid var(--card-border);
         }
 
+        .header-title-block {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+
         header h1 {
             font-weight: 800;
-            font-size: 1.25rem;
-            background: linear-gradient(135deg, var(--primary), var(--secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            font-size: 1.35rem;
+            letter-spacing: -0.02em;
+            color: var(--text-color);
+        }
+
+        .header-subtitle {
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            margin-top: 0.14rem;
+            line-height: 1.35;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+            flex-wrap: nowrap;
+            flex-shrink: 0;
+        }
+
+        @media (max-width: 1120px) {
+            header {
+                flex-wrap: wrap;
+                align-items: flex-start;
+            }
+            .header-title-block {
+                flex: 1 1 100%;
+            }
+            .header-subtitle {
+                white-space: normal;
+                overflow: visible;
+                text-overflow: clip;
+            }
+            .header-actions {
+                flex-wrap: wrap;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .header-subtitle {
+                font-size: 0.76rem;
+                line-height: 1.4;
+            }
+            .wxm-header-logo {
+                display: none;
+            }
         }
 
         .badge-live {
@@ -998,16 +1259,16 @@ static const char g_dashboard_html[] = R"html(
             padding: 0.35rem 0.8rem;
             font-size: 0.85rem;
             font-weight: 600;
-            font-family: 'Outfit', sans-serif;
+            font-family: inherit;
             cursor: pointer;
-            border-radius: 6px;
-            transition: all 0.3s ease;
+            border-radius: 8px;
+            transition: all 0.2s ease;
             position: relative;
         }
 
         .nav-item.active {
             color: var(--primary);
-            background: rgba(0, 210, 255, 0.08);
+            background: var(--active-nav-bg);
         }
 
         .nav-item.active::after {
@@ -1017,13 +1278,12 @@ static const char g_dashboard_html[] = R"html(
             left: 0;
             width: 100%;
             height: 2px;
-            background: linear-gradient(90deg, var(--primary), var(--secondary));
-            box-shadow: 0 0 8px var(--primary);
+            background: var(--primary);
         }
 
         .nav-item:hover:not(.active) {
             color: var(--text-color);
-            background: rgba(255, 255, 255, 0.03);
+            background: var(--surface-hover);
         }
 
         .page-content {
@@ -1057,74 +1317,90 @@ static const char g_dashboard_html[] = R"html(
 
         .grid-weather {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-            gap: 0.4rem;
+            grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+            gap: 0.5rem;
             margin-bottom: 0.5rem;
         }
 
         .card-weather {
-            background: rgba(255, 255, 255, 0.015);
-            border: 1px solid rgba(255, 255, 255, 0.04);
-            border-radius: 8px;
-            padding: 0.4rem 0.35rem;
+            background: var(--card-alt-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 10px;
+            padding: 0.55rem 0.45rem;
             text-align: center;
-            transition: transform 0.2s ease, border-color 0.2s ease;
+            transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
         }
 
         .card-weather:hover {
-            border-color: rgba(0, 210, 255, 0.2);
-            background: rgba(255, 255, 255, 0.03);
-            transform: translateY(-2px);
+            border-color: var(--primary);
+            transform: translateY(-1px);
         }
 
         .card-weather .w-title {
-            font-size: 0.6rem;
+            font-size: 0.65rem;
             font-weight: 700;
             color: var(--text-muted);
             text-transform: uppercase;
-            letter-spacing: 0.4px;
-            margin-bottom: 0.15rem;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.25rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+        }
+
+        .card-weather .w-dot {
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            flex-shrink: 0;
         }
 
         .card-weather .w-val {
-            font-size: 0.92rem;
-            font-weight: 600;
-            color: #00d2ff;
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-variant-numeric: tabular-nums;
+            font-size: 1.02rem;
+            font-weight: 700;
+            color: var(--text-color);
         }
 
         .card-weather .w-sub {
-            font-size: 0.58rem;
+            font-size: 0.62rem;
             color: var(--text-muted);
-            margin-top: 0.1rem;
+            margin-top: 0.14rem;
+            font-variant-numeric: tabular-nums;
         }
 
         .card-stat {
             background: var(--card-bg);
             border: 1px solid var(--card-border);
-            backdrop-filter: var(--glass-blur);
-            border-radius: 10px;
-            padding: 0.5rem 0.75rem;
-            transition: transform 0.3s ease, border-color 0.3s ease;
+            box-shadow: var(--card-shadow);
+            border-radius: 12px;
+            padding: 0.6rem 0.8rem;
+            transition: transform 0.2s ease, border-color 0.2s ease;
             min-width: 0;
         }
 
         .card-stat:hover {
-            transform: translateY(-2px);
-            border-color: rgba(0, 210, 255, 0.25);
+            transform: translateY(-1px);
+            border-color: var(--primary);
         }
 
         .card-stat h3 {
             font-size: 0.68rem;
+            font-weight: 700;
             color: var(--text-muted);
             text-transform: uppercase;
-            letter-spacing: 0.4px;
-            margin-bottom: 0.2rem;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.22rem;
         }
 
         .card-stat .value {
-            font-size: 1rem;
-            font-weight: 600;
+            font-size: 0.98rem;
+            font-weight: 700;
             color: var(--text-color);
+            font-variant-numeric: tabular-nums;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
@@ -1134,13 +1410,14 @@ static const char g_dashboard_html[] = R"html(
             font-size: 0.68rem;
             color: var(--text-muted);
             margin-top: 0.15rem;
+            font-variant-numeric: tabular-nums;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
 
         .status-on {
-            color: var(--accent-green) !important;
+            color: var(--accent-green-fg) !important;
         }
 
         .status-off {
@@ -1157,10 +1434,10 @@ static const char g_dashboard_html[] = R"html(
         .section-panel {
             background: var(--card-bg);
             border: 1px solid var(--card-border);
-            backdrop-filter: var(--glass-blur);
+            box-shadow: var(--card-shadow);
             border-radius: 12px;
-            padding: 0.75rem 0.9rem;
-            margin-bottom: 0.6rem;
+            padding: 0.85rem 1rem;
+            margin-bottom: 0.65rem;
         }
 
         .section-panel h2 {
@@ -1452,25 +1729,25 @@ static const char g_dashboard_html[] = R"html(
         }
 
         .upload-btn {
-            background: linear-gradient(135deg, var(--primary), var(--secondary));
-            color: var(--bg-color);
+            background: var(--primary);
+            color: #FFFFFF;
             border: none;
-            padding: 0.8rem 2rem;
-            border-radius: 30px;
-            font-weight: 600;
+            padding: 0.72rem 1.65rem;
+            border-radius: 8px;
+            font-weight: 700;
             cursor: pointer;
             margin-top: 1.2rem;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            transition: background 0.16s ease, transform 0.16s ease;
         }
 
         .upload-btn:hover {
-            transform: scale(1.02);
-            box-shadow: 0 0 15px rgba(0, 210, 255, 0.4);
+            background: var(--primary-hover);
+            transform: translateY(-1px);
         }
 
         .progress-bar-container {
             width: 100%;
-            background: rgba(255, 255, 255, 0.1);
+            background: rgba(154, 165, 181, 0.18);
             height: 10px;
             border-radius: 5px;
             margin-top: 1.5rem;
@@ -1481,7 +1758,7 @@ static const char g_dashboard_html[] = R"html(
         .progress-bar {
             width: 0%;
             height: 100%;
-            background: linear-gradient(90deg, var(--primary), var(--accent-green));
+            background: var(--primary);
             transition: width 0.1s ease;
         }
 
@@ -1512,8 +1789,8 @@ static const char g_dashboard_html[] = R"html(
             left: 0;
             right: 0;
             bottom: 0;
-            background-color: rgba(255, 255, 255, 0.1);
-            transition: .3s;
+            background-color: rgba(154, 165, 181, 0.22);
+            transition: .25s;
             border: 1px solid var(--card-border);
         }
 
@@ -1524,17 +1801,17 @@ static const char g_dashboard_html[] = R"html(
             width: 16px;
             left: 3px;
             bottom: 3px;
-            background-color: var(--text-color);
-            transition: .3s;
+            background-color: #FFFFFF;
+            transition: .25s;
         }
 
         input:checked + .slider {
-            background-color: rgba(0, 245, 160, 0.2);
+            background-color: var(--accent-green);
             border-color: var(--accent-green);
         }
 
         input:checked + .slider:before {
-            background-color: var(--accent-green);
+            background-color: #FFFFFF;
             transform: translateX(24px);
         }
 
@@ -1549,40 +1826,40 @@ static const char g_dashboard_html[] = R"html(
         /* Profile Buttons */
         .btn-group {
             display: flex;
-            background: rgba(255, 255, 255, 0.05);
+            background: var(--card-alt-bg);
             border: 1px solid var(--card-border);
-            border-radius: 30px;
+            border-radius: 8px;
             overflow: hidden;
-            padding: 2px;
+            padding: 3px;
+            gap: 2px;
         }
 
         .profile-btn {
             background: transparent;
             color: var(--text-muted);
             border: none;
-            padding: 0.4rem 1.2rem;
-            font-size: 0.85rem;
+            padding: 0.4rem 1.05rem;
+            font-size: 0.84rem;
             font-weight: 600;
             cursor: pointer;
-            border-radius: 30px;
-            transition: all 0.3s ease;
+            border-radius: 6px;
+            transition: background 0.16s ease, color 0.16s ease;
         }
 
         .profile-btn.active {
-            background: linear-gradient(135deg, var(--primary), var(--secondary));
-            color: var(--bg-color);
-            box-shadow: 0 0 10px rgba(0, 210, 255, 0.3);
+            background: var(--primary);
+            color: #FFFFFF;
         }
 
         .profile-btn:hover:not(.active) {
             color: var(--text-color);
-            background: rgba(255, 255, 255, 0.05);
+            background: var(--surface-hover);
         }
 
         /* Tri-state Power Segmented Control */
         .tri-pwr-group {
             display: inline-flex;
-            background: rgba(0, 0, 0, 0.35);
+            background: var(--card-alt-bg);
             border: 1px solid var(--card-border);
             border-radius: 8px;
             padding: 3px;
@@ -1598,20 +1875,24 @@ static const char g_dashboard_html[] = R"html(
             font-weight: 600;
             cursor: pointer;
             border-radius: 6px;
-            transition: all 0.2s ease;
+            transition: background 0.16s ease, color 0.16s ease;
             white-space: nowrap;
         }
 
         .tri-pwr-btn.active {
-            background: linear-gradient(135deg, var(--primary), var(--secondary));
-            color: var(--bg-color);
+            background: var(--primary);
+            color: #FFFFFF;
             font-weight: 700;
-            box-shadow: 0 0 8px rgba(0, 210, 255, 0.35);
         }
 
-        .tri-pwr-btn:hover:not(.active) {
+        .tri-pwr-btn:hover:not(.active):not(:disabled) {
             color: var(--text-color);
-            background: rgba(255, 255, 255, 0.06);
+            background: var(--surface-hover);
+        }
+
+        .tri-pwr-btn:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
         }
 
         /* Decoded JSON Container styling */
@@ -1786,6 +2067,303 @@ static const char g_dashboard_html[] = R"html(
                 padding: 0.5rem;
             }
         }
+
+        /* Paper Light (WeatherXM Branding v1.2) readability overrides for legacy inline styles */
+        [data-theme="light"] input[type="text"],
+        [data-theme="light"] input[type="password"],
+        [data-theme="light"] input[type="number"],
+        [data-theme="light"] input[type="url"],
+        [data-theme="light"] input[type="email"],
+        [data-theme="light"] select,
+        [data-theme="light"] textarea {
+            background: #FFFFFF !important;
+            color: #10151E !important;
+            border-color: #CBD5E1 !important;
+        }
+
+        [data-theme="light"] pre {
+            background: #F1F5FB !important;
+            color: #10151E !important;
+            border-color: #E4E9F0 !important;
+        }
+
+        [data-theme="light"] code {
+            color: #2761B7 !important;
+        }
+
+        [data-theme="light"] #drawer-dev-name,
+        [data-theme="light"] #mobile-page-label {
+            color: #10151E !important;
+        }
+
+        [data-theme="light"] #chart-container .uplot .u-legend {
+            background: #F7F9FC !important;
+            color: #10151E !important;
+        }
+
+        [data-theme="light"] .uplot,
+        [data-theme="light"] .u-legend {
+            color: #10151E;
+        }
+
+        [data-theme="light"] .hist-stat-pill {
+            background: #F7F9FC;
+            border-color: #E4E9F0;
+            color: #4B5668;
+        }
+
+        [data-theme="light"] .hist-stat-pill strong {
+            color: #10151E;
+        }
+
+        [data-theme="light"] .decoded-container {
+            background: #F7F9FC;
+            border-color: #E4E9F0;
+            color: #10151E;
+        }
+
+        [data-theme="light"] .decoded-val {
+            color: #1E8E5A;
+        }
+
+        [data-theme="light"] .table-packets tr:hover {
+            background: rgba(19, 44, 81, 0.03);
+        }
+
+        [data-theme="light"] .card-weather {
+            background: #F7F9FC;
+            border-color: #E4E9F0;
+        }
+
+        [data-theme="light"] .card-weather:hover {
+            background: #EAF1FC;
+            border-color: #2F74DC;
+        }
+
+        [data-theme="light"] .sidebar-quick-link {
+            background: #EAF1FC;
+            border-color: #C9DBF7;
+            color: #2761B7;
+        }
+
+        [data-theme="light"] .sidebar-quick-link:hover {
+            background: #C9DBF7;
+            color: #132C51;
+        }
+
+        [data-theme="light"] .upload-area {
+            border-color: #CBD5E1;
+            background: #F7F9FC;
+        }
+
+        [data-theme="light"] .upload-area:hover {
+            background: #EAF1FC;
+            border-color: #2F74DC;
+        }
+
+        [data-theme="light"] .mobile-menu-btn,
+        [data-theme="light"] #drawer-close-btn {
+            background: #F7F9FC !important;
+            color: #10151E !important;
+            border-color: #E4E9F0 !important;
+        }
+
+        [data-theme="light"] button[style*="rgba(255, 255, 255"],
+        [data-theme="light"] button[style*="rgba(255,255,255"],
+        [data-theme="light"] a[style*="rgba(255, 255, 255"],
+        [data-theme="light"] a[style*="rgba(255,255,255"] {
+            background: #F7F9FC !important;
+            color: #10151E !important;
+            border-color: #CBD5E1 !important;
+        }
+
+        [data-theme="light"] div[style*="rgba(0,0,0,0.2"],
+        [data-theme="light"] div[style*="rgba(0, 0, 0, 0.2"],
+        [data-theme="light"] div[style*="rgba(0,0,0,0.3"],
+        [data-theme="light"] div[style*="rgba(0, 0, 0, 0.3"],
+        [data-theme="light"] div[style*="rgba(5, 8, 15"],
+        [data-theme="light"] div[style*="rgba(30, 30, 30"],
+        [data-theme="light"] div[style*="rgba(255,255,255,0.02"],
+        [data-theme="light"] div[style*="rgba(255, 255, 255, 0.02"] {
+            background: #F7F9FC !important;
+            border-color: #E4E9F0 !important;
+        }
+
+        [data-theme="light"] [style*="color: #00d2ff"],
+        [data-theme="light"] [style*="color:#00d2ff"],
+        [data-theme="light"] [style*="color: #00e5ff"],
+        [data-theme="light"] [style*="color:#00e5ff"],
+        [data-theme="light"] [style*="color: #80deea"],
+        [data-theme="light"] [style*="color:#80deea"] {
+            color: #2761B7 !important;
+        }
+
+        [data-theme="light"] [style*="color: #00f5a0"],
+        [data-theme="light"] [style*="color:#00f5a0"],
+        [data-theme="light"] [style*="color: #81c784"],
+        [data-theme="light"] [style*="color:#81c784"] {
+            color: #1E8E5A !important;
+        }
+
+        [data-theme="light"] [style*="color: #e2c6ff"],
+        [data-theme="light"] [style*="color:#e2c6ff"],
+        [data-theme="light"] [style*="color: #bb86fc"],
+        [data-theme="light"] [style*="color:#bb86fc"] {
+            color: #5B21B6 !important;
+        }
+
+        [data-theme="light"] [style*="color: #ffb100"],
+        [data-theme="light"] [style*="color:#ffb100"],
+        [data-theme="light"] [style*="color: #ffc107"],
+        [data-theme="light"] [style*="color:#ffc107"],
+        [data-theme="light"] [style*="color: #ffb74d"],
+        [data-theme="light"] [style*="color:#ffb74d"],
+        [data-theme="light"] [style*="color: #ffcc80"],
+        [data-theme="light"] [style*="color:#ffcc80"] {
+            color: #B45309 !important;
+        }
+
+        [data-theme="light"] [style*="color: #ff8a80"],
+        [data-theme="light"] [style*="color:#ff8a80"] {
+            color: #B91C1C !important;
+        }
+
+        [data-theme="light"] [style*="color: #d8ffe9"],
+        [data-theme="light"] [style*="color:#d8ffe9"] {
+            color: #10151E !important;
+        }
+
+        [data-theme="light"] span[style*="color: #fff"],
+        [data-theme="light"] span[style*="color:#fff"],
+        [data-theme="light"] div[style*="color: #fff"],
+        [data-theme="light"] div[style*="color:#fff"],
+        [data-theme="light"] td[style*="color: #fff"],
+        [data-theme="light"] td[style*="color:#fff"],
+        [data-theme="light"] label[style*="color: #fff"],
+        [data-theme="light"] label[style*="color:#fff"],
+        [data-theme="light"] strong[style*="color: #fff"],
+        [data-theme="light"] strong[style*="color:#fff"],
+        [data-theme="light"] strong[style*="color: #ddd"],
+        [data-theme="light"] strong[style*="color:#ddd"] {
+            color: #10151E !important;
+        }
+
+        /* Keep physical LCD preview mockup dark in both themes */
+        [data-theme="light"] .lcd-preview-frame,
+        [data-theme="light"] .lcd-preview-screen,
+        [data-theme="light"] .lcd-preview-screen * {
+            color: #FFFFFF !important;
+        }
+
+        #header-ai-btn {
+            background: rgba(47, 116, 220, 0.14);
+            color: #FFFFFF;
+            border: 1px solid rgba(49, 122, 232, 0.45);
+            padding: 0.3rem 0.72rem;
+            border-radius: 8px;
+            font-size: 0.74rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.38rem;
+            cursor: pointer;
+            font-family: inherit;
+            transition: background 0.16s ease, border-color 0.16s ease;
+        }
+
+        #header-ai-btn:hover {
+            background: rgba(47, 116, 220, 0.28);
+            border-color: var(--wxm-zenith);
+        }
+
+        [data-theme="light"] #header-ai-btn {
+            background: #EAF1FC;
+            color: #132C51;
+            border-color: #C9DBF7;
+        }
+
+        [data-theme="light"] #header-ai-btn:hover {
+            background: #C9DBF7;
+            border-color: #2F74DC;
+        }
+        /* UX v2: health strip, weather hero, station hero, unified system grid */
+        .hs { background: var(--card-bg); border: 1px solid var(--card-border); box-shadow: var(--card-shadow); border-radius: 12px; margin-bottom: 0.6rem; }
+        .hs > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 1.15rem; padding: 0.55rem 0.9rem; cursor: pointer; list-style: none; font-size: 0.78rem; color: var(--text-muted); }
+        .hs > summary::-webkit-details-marker { display: none; }
+        .hs > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 12px; }
+        .hs-i { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+        .hs-i b { color: var(--text-color); font-weight: 700; font-variant-numeric: tabular-nums; }
+        .hs-d { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+        .hs-d.ok { background: var(--accent-green-fg); }
+        .hs-d.warn { background: var(--accent-warn); }
+        .hs-d.bad { background: var(--accent-red); }
+        .ux-pill { display: inline-flex; align-items: center; font-size: 0.66rem; font-weight: 700; padding: 0.16rem 0.5rem; border-radius: 999px; white-space: nowrap; background: var(--surface-hover); color: var(--text-muted); }
+        .ux-pill.ok { background: rgba(30, 142, 90, 0.16); color: var(--accent-green-fg); }
+        .ux-pill.warn { background: rgba(220, 154, 14, 0.16); color: var(--accent-warn); }
+        .ux-pill.bad { background: rgba(206, 64, 52, 0.16); color: var(--accent-red); }
+        .ux-pill.info { background: var(--active-nav-bg); color: var(--active-nav-fg); }
+        .hs-all { margin-inline-start: auto; }
+        .hs-more { font-size: 0.7rem; font-weight: 600; color: var(--text-muted); }
+        .hs-more::after { content: " \25BE"; }
+        .hs[open] .hs-more::after { content: " \25B4"; }
+        .hs .grid-stats { margin: 0; padding: 0.15rem 0.9rem 0.9rem; }
+        .hs .card-stat { background: var(--card-alt-bg); box-shadow: none; }
+        .wx-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0.6rem; margin-bottom: 0.6rem; }
+        .wx-top .section-panel { margin-bottom: 0; }
+        .wx-hero { padding: 1rem 1.15rem; display: flex; flex-direction: column; }
+        .wx-hero-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+        .wx-eyebrow { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-blue); }
+        .wx-hero-temp { font-size: 3.5rem; line-height: 1.08; font-weight: 800; letter-spacing: -0.03em; color: var(--text-color); font-variant-numeric: tabular-nums; margin-top: 0.2rem; }
+        .wx-hero-sub { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.75rem; }
+        .wx-hero-sub b { color: var(--text-color); font-variant-numeric: tabular-nums; }
+        .wx-hero-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: auto; }
+        .wx-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+        .wx-top .card-weather { text-align: left; padding: 0.7rem 0.85rem; }
+        .wx-top .card-weather .w-title { justify-content: flex-start; }
+        .wx-top .card-weather .w-val { font-size: 1.3rem; }
+        .wx-top .card-weather .w-sub { font-size: 0.72rem; }
+        .wx-metrics .card-weather { background: var(--card-bg); box-shadow: var(--card-shadow); border-radius: 12px; display: flex; flex-direction: column; justify-content: center; }
+        .st-hero { display: flex; align-items: center; flex-wrap: wrap; gap: 0.9rem; padding: 1rem 1.15rem; }
+        .st-hero-ic { width: 46px; height: 46px; border-radius: 12px; background: var(--active-nav-bg); border: 1px solid var(--card-border); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; flex-shrink: 0; }
+        .st-hero-main { flex: 1 1 320px; min-width: 0; }
+        .st-hero-t { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+        .st-hero-t h2 { font-size: 1.25rem; font-weight: 800; margin: 0; padding: 0; border: none; }
+        .st-hero-meta { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem; display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; }
+        .st-hero-meta b { color: var(--text-color); font-variant-numeric: tabular-nums; }
+        .st-hero-act { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .ux-btn { background: var(--surface-hover); border: 1px solid var(--card-border); color: var(--text-color); font-family: inherit; font-size: 0.78rem; font-weight: 700; padding: 0.5rem 0.9rem; border-radius: 8px; cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease; }
+        .ux-btn:hover:not(:disabled) { border-color: var(--primary); }
+        .ux-btn.primary { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+        .ux-btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+        .ux-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .ux-grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0.65rem; margin-bottom: 0.65rem; align-items: stretch; }
+        .ux-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0.85rem; margin-bottom: 0.85rem; align-items: start; }
+        .ux-card { margin: 0; padding: 1rem 1.15rem; display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; }
+        .ux-card-h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem; }
+        .ux-card-h h3, .ux-card-h h2 { font-size: 1rem; font-weight: 700; margin: 0; padding: 0; border: none; color: var(--text-color); }
+        .ux-cap { color: var(--text-muted); font-size: 0.76rem; line-height: 1.35; margin: 0; }
+        .ux-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0.7rem; background: var(--card-alt-bg); border: 1px solid var(--card-border); border-radius: 8px; font-size: 0.8rem; }
+        .ux-row > span:first-child { color: var(--text-muted); }
+        .ux-row b { color: var(--text-color); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+        .ux-bar { height: 8px; border-radius: 6px; background: var(--card-alt-bg); border: 1px solid var(--card-border); overflow: hidden; }
+        .ux-bar > div { height: 100%; width: 0; background: var(--accent-green-fg); transition: width 0.4s ease; }
+        .ux-section-label { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin: 0.9rem 0 0.5rem 0.15rem; }
+        .ux-units { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
+        .ux-unit { background: var(--card-alt-bg); border: 1px solid var(--card-border); border-radius: 10px; padding: 0.6rem 0.7rem; min-width: 0; }
+        .ux-unit-l { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.4rem; }
+        .useg { display: flex; flex-wrap: nowrap; width: 100%; box-sizing: border-box; gap: 2px; padding: 2px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--card-border); max-width: 100%; }
+        .useg button { flex: 1 1 0; min-width: 0; white-space: nowrap; border: none; background: transparent; color: var(--text-muted); font-family: inherit; font-size: 0.74rem; font-weight: 700; padding: 0.3rem 0.5rem; padding-inline: 0.2rem; border-radius: 6px; cursor: pointer; }
+        .useg button.active { background: var(--primary); color: #FFFFFF; }
+        .ux-drop { padding: 1.5rem 1rem; border-radius: 10px; text-align: center; }
+        .ux-drop code { font-size: 0.85em; }
+        @media (max-width: 992px) {
+            .wx-top { grid-template-columns: 1fr; }
+            .wx-hero-temp { font-size: 2.8rem; }
+        }
+        @media (max-width: 576px) {
+            .ux-units, .wx-metrics { grid-template-columns: 1fr; }
+            .hs-all { margin-inline-start: 0; }
+        }
     </style>
 </head>
 <body>
@@ -1804,17 +2382,17 @@ static const char g_dashboard_html[] = R"html(
                 <nav aria-label="Mobile Monitor" class="side-nav-section">
                     <div class="side-nav-group-label">Monitor</div>
                     <ul class="side-nav-list">
-                        <li><button type="button" id="m-tab-dashboard" class="drawer-nav-btn" aria-current="page" onclick="switchTab('dashboard'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">🌤️</span><span>Dashboard</span></span></button></li>
-                        <li><button type="button" id="m-tab-history" class="drawer-nav-btn" onclick="switchTab('history'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">📈</span><span>History &amp; SD Logs</span></span></button></li>
+                        <li><button type="button" id="m-tab-dashboard" class="drawer-nav-btn" aria-current="page" onclick="switchTab('dashboard'); closeMobileDrawer();"><span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Weather Dashboard</span></span></button></li>
+                        <li><button type="button" id="m-tab-history" class="drawer-nav-btn" onclick="switchTab('history'); closeMobileDrawer();"><span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="16 7 21 7 21 12"/></svg><span>History &amp; Trends</span></span></button></li>
                     </ul>
                 </nav>
 
                 <nav aria-label="Mobile Settings" class="side-nav-section">
                     <div class="side-nav-group-label">Settings</div>
                     <ul class="side-nav-list">
-                        <li><button type="button" id="m-tab-station" class="drawer-nav-btn" onclick="switchTab('station'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">📡</span><span>Station Settings</span></span></button></li>
-                        <li><button type="button" id="m-tab-ai" class="drawer-nav-btn" onclick="switchTab('ai'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">🤖</span><span>AI &amp; Agents</span></span></button></li>
-                        <li><button type="button" id="m-tab-system" class="drawer-nav-btn" onclick="switchTab('system'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">⚙️</span><span>System Settings</span></span></button></li>
+                        <li><button type="button" id="m-tab-station" class="drawer-nav-btn" onclick="switchTab('station'); closeMobileDrawer();"><span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1.2" fill="currentColor"/></svg><span>My Station</span></span></button></li>
+                        <li><button type="button" id="m-tab-ai" class="drawer-nav-btn" onclick="switchTab('ai'); closeMobileDrawer();"><span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg><span>AI Assistants</span></span></button></li>
+                        <li><button type="button" id="m-tab-system" class="drawer-nav-btn" onclick="switchTab('system'); closeMobileDrawer();"><span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/></svg><span>System &amp; Display</span></span></button></li>
                     </ul>
                 </nav>
 
@@ -1822,7 +2400,7 @@ static const char g_dashboard_html[] = R"html(
                     <nav aria-label="Mobile Developer" class="side-nav-section">
                         <div class="side-nav-group-label">Developer</div>
                         <ul class="side-nav-list">
-                            <li><button type="button" id="m-tab-docs" class="drawer-nav-btn" onclick="switchTab('docs'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">📖</span><span>API Docs</span></span></button></li>
+                            <li><button type="button" id="m-tab-docs" class="drawer-nav-btn" onclick="switchTab('docs'); closeMobileDrawer();"><span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5z"/><line x1="8" y1="8" x2="15" y2="8"/><line x1="8" y1="12" x2="15" y2="12"/></svg><span>API Docs</span></span></button></li>
                         </ul>
                     </nav>
                     <div class="sidebar-quick-links">
@@ -1841,23 +2419,47 @@ static const char g_dashboard_html[] = R"html(
             <span>Menu</span>
         </button>
         <div style="min-width: 0; text-align: center; flex: 1;">
-            <div id="mobile-page-label" style="font-size: 0.85rem; font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Dashboard</div>
+            <div id="mobile-page-label" style="font-size: 0.85rem; font-weight: 700; color: var(--text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Weather Dashboard</div>
         </div>
-        <button type="button" onclick="switchTab('ai')" style="background: rgba(0, 245, 160, 0.12); border: 1px solid rgba(0, 245, 160, 0.3); color: #00f5a0; border-radius: 999px; padding: 0.22rem 0.55rem; font-size: 0.7rem; font-weight: 700; font-family: inherit; cursor: pointer;">AI</button>
+        <div style="display: flex; align-items: center; gap: 0.35rem;">
+            <button type="button" id="mobile-theme-toggle-btn" class="theme-toggle-btn" onclick="toggleConsoleTheme()" aria-label="Toggle Dark or Light theme" style="padding: 0.28rem 0.45rem;"></button>
+            <button type="button" onclick="switchTab('ai')" style="background: var(--primary); border: none; color: #FFFFFF; border-radius: 6px; padding: 0.28rem 0.58rem; font-size: 0.72rem; font-weight: 700; font-family: inherit; cursor: pointer;">AI</button>
+        </div>
     </div>
 
     <div class="app-shell">
         <!-- Desktop Persistent Left Sidebar (>=900px) -->
         <aside class="app-sidebar">
             <div class="sidebar-brand">
-                <div class="sidebar-brand-mark" aria-hidden="true">WX</div>
+                <div class="sidebar-brand-mark" aria-hidden="true">
+                    <svg width="34" height="22" viewBox="0 0 598 377" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path opacity="0.6" d="M108.604 188.893L162.905 282.946H54.3022L108.604 188.893Z" fill="#3481F4"/>
+                        <path opacity="0.4" d="M108.604 188.894L54.3021 94.8412L162.905 94.8412L108.604 188.894Z" fill="#3481F4"/>
+                        <path opacity="0.65" d="M108.603 188.894L217.207 188.894L162.905 282.947L108.603 188.894Z" fill="#3481F4"/>
+                        <path opacity="0.7" d="M108.604 188.894L162.905 94.8412L217.207 188.894L108.604 188.894Z" fill="#3481F4"/>
+                        <path opacity="0.45" d="M434.654 188.893L380.353 94.8394L488.956 94.8394L434.654 188.893Z" fill="#3481F4"/>
+                        <path opacity="0.55" d="M434.654 188.894L326.051 188.894L380.353 94.8406L434.654 188.894Z" fill="#3481F4"/>
+                        <path opacity="0.65" d="M434.654 188.894L380.353 282.947L326.051 188.894L434.654 188.894Z" fill="#3481F4"/>
+                        <path opacity="0.9" d="M597.679 94.8403H489.076L543.377 0.787201L597.679 94.8403Z" fill="#3481F4"/>
+                        <path opacity="0.75" d="M597.68 94.8408L543.379 188.894L489.077 94.8408L597.68 94.8408Z" fill="#3481F4"/>
+                        <path opacity="0.95" d="M271.63 94.8408L217.328 0.787655L325.932 0.787655L271.63 94.8408Z" fill="#3481F4"/>
+                        <path opacity="0.45" d="M271.629 94.8406L380.232 94.8406L325.93 188.894L271.629 94.8406Z" fill="#3481F4"/>
+                        <path opacity="0.9" d="M271.629 94.841L163.026 94.841L217.327 0.787889L271.629 94.841Z" fill="#3481F4"/>
+                        <path opacity="0.3" d="M271.629 94.8406L325.931 0.787484L380.232 94.8406L271.629 94.8406Z" fill="#3481F4"/>
+                        <path opacity="0.75" d="M271.629 94.8398L217.327 188.893L163.026 94.8399L271.629 94.8398Z" fill="#3481F4"/>
+                        <path opacity="0.5" d="M108.604 0.787201L162.905 94.8403H54.3022L108.604 0.787201Z" fill="#3481F4"/>
+                        <path opacity="0.6" d="M108.603 0.787155L54.3016 94.8403L0 0.787171L108.603 0.787155Z" fill="#3481F4"/>
+                        <path opacity="0.3" d="M434.654 0.787201L488.956 94.8403H380.353L434.654 0.787201Z" fill="#3481F4"/>
+                        <path opacity="0.95" d="M434.655 0.787205L543.258 0.787201L488.956 94.8403L434.655 0.787205Z" fill="#3481F4"/>
+                        <path opacity="0.55" d="M271.629 282.947L325.93 377H217.327L271.629 282.947Z" fill="#3481F4"/>
+                        <path opacity="0.3" d="M271.629 282.947L163.026 282.947L217.327 188.894L271.629 282.947Z" fill="#3481F4"/>
+                        <path opacity="0.45" d="M271.629 282.947L217.327 377.001L163.026 282.947L271.629 282.947Z" fill="#3481F4"/>
+                        <path opacity="0.55" d="M108.604 377L54.3021 282.947H162.905L108.604 377Z" fill="#3481F4"/>
+                        <path opacity="0.5" d="M108.603 377H0L54.3016 282.947L108.603 377Z" fill="#3481F4"/>
+                    </svg>
+                </div>
                 <div style="min-width: 0; flex: 1;">
                     <div id="sidebar-dev-name" class="sidebar-brand-title">WeatherXM WG1200</div>
-                    <div class="sidebar-brand-sub">
-                        <span id="sidebar-fw-ver">v0.9.1</span>
-                        <span>&middot;</span>
-                        <span id="sidebar-ip-label" style="font-family: monospace; font-size: 0.67rem;">LAN</span>
-                    </div>
                 </div>
             </div>
 
@@ -1866,12 +2468,12 @@ static const char g_dashboard_html[] = R"html(
                 <ul class="side-nav-list">
                     <li>
                         <button type="button" id="tab-dashboard" class="side-nav-btn" aria-current="page" onclick="switchTab('dashboard')">
-                            <span class="side-nav-btn-label"><span aria-hidden="true">🌤️</span><span>Dashboard</span></span>
+                            <span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Weather Dashboard</span></span>
                         </button>
                     </li>
                     <li>
                         <button type="button" id="tab-history" class="side-nav-btn" onclick="switchTab('history')">
-                            <span class="side-nav-btn-label"><span aria-hidden="true">📈</span><span>History</span></span>
+                            <span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="16 7 21 7 21 12"/></svg><span>History &amp; Trends</span></span>
                         </button>
                     </li>
                 </ul>
@@ -1882,19 +2484,20 @@ static const char g_dashboard_html[] = R"html(
                 <ul class="side-nav-list">
                     <li>
                         <button type="button" id="tab-station" class="side-nav-btn" onclick="switchTab('station')">
-                            <span class="side-nav-btn-label"><span aria-hidden="true">📡</span><span>Station Settings</span></span>
+                            <span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1.2" fill="currentColor"/></svg><span>My Station</span></span>
                             <span id="nav-station-pill" class="side-nav-pill">-</span>
                         </button>
                     </li>
                     <li>
                         <button type="button" id="tab-ai" class="side-nav-btn" onclick="switchTab('ai')">
-                            <span class="side-nav-btn-label"><span aria-hidden="true">🤖</span><span>AI &amp; Agents</span></span>
-                            <span id="nav-ai-pill" class="side-nav-pill" style="background: rgba(0, 245, 160, 0.14); color: #00f5a0;">Ready</span>
+                            <span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg><span>AI Assistants</span></span>
+                            <span id="nav-ai-pill" class="side-nav-pill" style="background: rgba(30, 142, 90, 0.16); color: var(--accent-green-fg);">Ready</span>
                         </button>
                     </li>
                     <li>
                         <button type="button" id="tab-system" class="side-nav-btn" onclick="switchTab('system')">
-                            <span class="side-nav-btn-label"><span aria-hidden="true">⚙️</span><span>System Settings</span></span>
+                            <span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/></svg><span>System &amp; Display</span></span>
+                            <span id="nav-fw-pill" class="side-nav-pill">-</span>
                         </button>
                     </li>
                 </ul>
@@ -1906,7 +2509,7 @@ static const char g_dashboard_html[] = R"html(
                     <ul class="side-nav-list">
                         <li>
                             <button type="button" id="tab-docs" class="side-nav-btn" onclick="switchTab('docs')">
-                                <span class="side-nav-btn-label"><span aria-hidden="true">📖</span><span>API Docs</span></span>
+                                <span class="side-nav-btn-label"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5z"/><line x1="8" y1="8" x2="15" y2="8"/><line x1="8" y1="12" x2="15" y2="12"/></svg><span>API Docs</span></span>
                             </button>
                         </li>
                     </ul>
@@ -1921,46 +2524,84 @@ static const char g_dashboard_html[] = R"html(
         <main class="app-main">
     <div class="container">
         <header>
-            <div>
-                <h1>Unknown Device Name</h1>
-                <p style="color: var(--text-muted); font-size: 0.88rem;">WeatherXM Gateway WG1200 - Web Console <span id="fw-version" style="opacity: 0.7; font-weight: 400; margin-left: 0.5rem; border-left: 1px solid var(--card-border); padding-left: 0.5rem;">v-</span></p>
+            <div class="header-title-block">
+                <h1 id="header-page-title">Weather Dashboard</h1>
+                <p id="header-model-desc" class="header-subtitle">WeatherXM WG1200</p>
             </div>
-            <div style="display: flex; gap: 0.5rem; align-items: center;">
-                <button type="button" onclick="switchTab('ai')" style="background: rgba(0, 245, 160, 0.12); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.3); padding: 0.28rem 0.72rem; border-radius: 20px; font-size: 0.75rem; font-weight: 600; display: flex; align-items: center; gap: 0.35rem; cursor: pointer; font-family: inherit; transition: all 0.2s;" onmouseover="this.style.background='rgba(0,245,160,0.22)'" onmouseout="this.style.background='rgba(0,245,160,0.12)'" title="Open AI &amp; Agents onboarding, OpenClaw, MCP, and Home Assistant setup">
-                    <span aria-hidden="true">🤖</span> Connect AI / OpenClaw &rarr;
+            <div class="header-actions">
+                <button type="button" id="header-ai-btn" onclick="switchTab('ai')" title="Open AI &amp; Agents onboarding, OpenClaw, MCP, and Home Assistant setup">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+                    <span id="header-ai-btn-label">Connect AI Assistant &rarr;</span>
                 </button>
                 <div id="badge-sniffing" class="badge-sniffing" style="display: none;">Sniffer Active</div>
                 <div id="badge-live" class="badge-live state-healthy" style="display: none;" title="System Normal"></div>
+                <button type="button" id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleConsoleTheme()" aria-label="Switch between Dark and Light theme" title="Toggle Midnight Dark / Paper Light theme"></button>
+                <a class="wxm-header-logo" href="https://weatherxm.com" target="_blank" rel="noopener noreferrer" aria-label="WeatherXM website" title="Visit weatherxm.com">
+                    <svg width="148" height="23" viewBox="0 0 500 76" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WeatherXM">
+                        <path d="M401.896 37.6967L412.789 56.565H391.002L401.896 37.6967Z" fill="#1F4D93"/>
+                        <path d="M401.896 37.697L391.002 18.8286H412.789L401.896 37.697Z" fill="#183B6F"/>
+                        <path d="M401.894 37.697H423.681L412.788 56.5654L401.894 37.697Z" fill="#22549F"/>
+                        <path d="M401.894 37.697L412.788 18.8286L423.681 37.697H401.894Z" fill="#245AAB"/>
+                        <path d="M467.252 37.6968L456.359 18.8282H478.146L467.252 37.6968Z" fill="#173A6E"/>
+                        <path d="M467.254 37.697H445.467L456.36 18.8286L467.254 37.697Z" fill="#1D4786"/>
+                        <path d="M467.259 37.697L456.365 56.5654L445.471 37.697H467.259Z" fill="#22549F"/>
+                        <path d="M499.93 18.8284H478.143L489.036 -0.039917L499.93 18.8284Z" fill="#2F74DC"/>
+                        <path d="M499.93 18.828L489.036 37.6964L478.143 18.828H499.93Z" fill="#2761B7"/>
+                        <path d="M434.574 18.8286L423.68 -0.0397949H445.468L434.574 18.8286Z" fill="#317AE8"/>
+                        <path d="M434.574 18.8286H456.361L445.468 37.697L434.574 18.8286Z" fill="#173A6E"/>
+                        <path d="M434.573 18.8286H412.786L423.68 -0.0397949L434.573 18.8286Z" fill="#2F74DC"/>
+                        <path d="M434.574 18.8286L445.467 -0.039917L456.361 18.8286H434.574Z" fill="#132C51"/>
+                        <path d="M434.573 18.8285L423.68 37.6969L412.786 18.8285H434.573Z" fill="#2761B7"/>
+                        <path d="M401.896 -0.039917L412.789 18.8284H391.002L401.896 -0.039917Z" fill="#1A407A"/>
+                        <path d="M401.897 -0.039917L391.004 18.8284L380.11 -0.039917H401.897Z" fill="#1F4D93"/>
+                        <path d="M467.252 -0.039917L478.146 18.8284H456.359L467.252 -0.039917Z" fill="#132C51"/>
+                        <path d="M467.251 -0.039917H489.038L478.144 18.8284L467.251 -0.039917Z" fill="#317AE8"/>
+                        <path d="M434.574 56.5653L445.467 75.4337H423.68L434.574 56.5653Z" fill="#1D4786"/>
+                        <path d="M434.573 56.5654H412.786L423.68 37.697L434.573 56.5654Z" fill="#15335F"/>
+                        <path d="M434.574 56.5653L423.68 75.4339L412.786 56.5653H434.574Z" fill="#173A6E"/>
+                        <path d="M401.896 75.4337L391.002 56.5653H412.789L401.896 75.4337Z" fill="#1D4786"/>
+                        <path d="M401.897 75.4337H380.11L391.004 56.5653L401.897 75.4337Z" fill="#1A407A"/>
+                        <path d="M51.103 0.0427246L45.3402 18.2418L41.5347 29.8182L31.8035 0.0427246H26.0407L16.4182 29.9798L12.6126 18.2418L6.79561 0.0427246H0L12.9932 37.7332H19.8432L24.0836 24.8645L28.9765 10.1115L33.8693 24.8645L38.0553 37.7332H45.0686L57.8986 0.0427246H51.103Z" fill="currentColor"/>
+                        <path d="M69.6303 31.972V21.4186H90.3978V15.8189H69.6303V5.75014H91.322V0.0427246H63.324V37.7332H91.6482V31.972H69.6303Z" fill="currentColor"/>
+                        <path d="M129.274 37.7332H136.179L119.163 0.0427246H112.095L95.0247 37.7332H101.875L105.354 29.9259H125.795L129.274 37.7332ZM115.575 6.39626L123.349 24.2184H107.8L115.575 6.39626Z" fill="currentColor"/>
+                        <path d="M165.101 0.0427246H134.059V5.85782H146.4V37.7332H152.761V5.85782H165.101V0.0427246Z" fill="currentColor"/>
+                        <path d="M196.93 0.0427246V15.6573H177.087V0.0427246H170.727V37.7332H177.087V21.5263H196.93V37.7332H203.292V0.0427246H196.93Z" fill="currentColor"/>
+                        <path d="M218.974 31.972V21.4186H239.741V15.8189H218.974V5.75014H240.666V0.0427246H212.668V37.7332H240.992V31.972H218.974Z" fill="currentColor"/>
+                        <path d="M273.781 37.7332H281.718L270.138 24.4876C276.227 23.1955 279.978 18.7264 279.978 12.4806C279.978 4.99633 274.649 0.0427246 266.496 0.0427246H248.663V37.7332H255.024V24.8645H262.745L273.781 37.7332ZM273.671 12.4806C273.671 16.6265 270.952 19.1033 266.441 19.1033H254.97V5.85782H266.441C270.952 5.85782 273.671 8.38848 273.671 12.4806Z" fill="currentColor"/>
+                        <path d="M305.241 18.5649L318.18 0.0427246H310.732L305.513 7.63467L301.109 14.1497L296.76 7.63467L291.542 0.0427246H284.04L296.923 18.5649L283.494 37.7332H291.053L296.706 29.6029L301.055 23.1955L305.351 29.6029L311.004 37.7332H318.669L305.241 18.5649Z" fill="currentColor"/>
+                        <path d="M358.366 0.0427246L343.905 18.2957L329.443 0.0427246H323.681V37.7332H330.042V10.7576L343.198 27.2875H344.557L357.767 10.7037V37.7332H364.074V0.0427246H358.366Z" fill="currentColor"/>
+                    </svg>
+                </a>
             </div>
         </header>
 
         <!-- Global Unusable SD Card Warning Banner -->
-        <div id="sd-unusable-banner" style="display: none; margin-bottom: 1.25rem; padding: 0.85rem 1.1rem; border-radius: 12px; background: rgba(255, 65, 108, 0.1); border: 1px solid rgba(255, 65, 108, 0.35); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem;">
+        <div id="sd-unusable-banner" style="display: none; margin-bottom: 1.25rem; padding: 0.85rem 1.1rem; border-radius: 12px; background: rgba(206, 64, 52, 0.10); border: 1px solid rgba(206, 64, 52, 0.35); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem;">
             <div style="display: flex; align-items: flex-start; gap: 0.65rem; flex: 1 1 280px;">
                 <span style="font-size: 1.2rem; line-height: 1.2;">⚠️</span>
                 <div>
-                    <div id="sd-unusable-banner-title" style="font-weight: 700; font-size: 0.88rem; color: #ff416c; margin-bottom: 0.15rem;">microSD Card Cannot Be Used (Format Required)</div>
+                    <div id="sd-unusable-banner-title" style="font-weight: 700; font-size: 0.88rem; color: var(--accent-red); margin-bottom: 0.15rem;">microSD Card Cannot Be Used (Format Required)</div>
                     <div id="sd-unusable-banner-desc" style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.35;">A microSD card is inserted, but it is unformatted or uses an unsupported filesystem. Gateway operation continues normally without SD logging.</div>
                 </div>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                <button onclick="switchTab('history')" style="background: rgba(255, 255, 255, 0.08); border: 1px solid var(--card-border); color: #fff; font-weight: 600; font-size: 0.75rem; padding: 0.4rem 0.85rem; border-radius: 8px; cursor: pointer;">Inspect Card</button>
-                <button onclick="switchTab('history'); formatSdCard();" style="background: linear-gradient(135deg, #ff416c, #ff4b2b); border: none; color: #fff; font-weight: 700; font-size: 0.75rem; padding: 0.4rem 0.9rem; border-radius: 8px; cursor: pointer;">Format as FAT32</button>
+                <button onclick="switchTab('system')" style="background: rgba(255, 255, 255, 0.08); border: 1px solid var(--card-border); color: var(--text-color); font-weight: 600; font-size: 0.75rem; padding: 0.4rem 0.85rem; border-radius: 8px; cursor: pointer;">Inspect Card</button>
+                <button onclick="switchTab('system'); formatSdCard();" style="background: var(--accent-red); border: none; color: #FFFFFF; font-weight: 700; font-size: 0.75rem; padding: 0.4rem 0.9rem; border-radius: 8px; cursor: pointer;">Format as FAT32</button>
             </div>
         </div>
 
         <!-- Global Ejected SD Card Notice Banner -->
-        <div id="sd-ejected-banner" style="display: none; margin-bottom: 1.25rem; padding: 0.85rem 1.1rem; border-radius: 12px; background: rgba(255, 177, 0, 0.1); border: 1px solid rgba(255, 177, 0, 0.4); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem;">
+        <div id="sd-ejected-banner" style="display: none; margin-bottom: 1.25rem; padding: 0.85rem 1.1rem; border-radius: 12px; background: rgba(220, 154, 14, 0.10); border: 1px solid rgba(220, 154, 14, 0.4); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem;">
             <div style="display: flex; align-items: flex-start; gap: 0.65rem; flex: 1 1 280px;">
                 <span style="font-size: 1.2rem; line-height: 1.2;">⏏️</span>
                 <div>
-                    <div id="sd-ejected-banner-title" style="font-weight: 700; font-size: 0.88rem; color: #ffb100; margin-bottom: 0.15rem;">microSD Card Ready to Eject (Unmounted)</div>
+                    <div id="sd-ejected-banner-title" style="font-weight: 700; font-size: 0.88rem; color: var(--accent-warn); margin-bottom: 0.15rem;">microSD Card Ready to Eject (Unmounted)</div>
                     <div id="sd-ejected-banner-desc" style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.35;">The microSD card is safely unmounted and logging is paused. Remove the card now, or click "Mount SD Card" to resume logging.</div>
                 </div>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                <button onclick="switchTab('history')" style="background: rgba(255, 255, 255, 0.08); border: 1px solid var(--card-border); color: #fff; font-weight: 600; font-size: 0.75rem; padding: 0.4rem 0.85rem; border-radius: 8px; cursor: pointer;">Open SD Panel</button>
-                <button onclick="mountSdCard()" style="background: linear-gradient(135deg, #00f5a0, #00b4db); border: none; color: #0b0f19; font-weight: 700; font-size: 0.75rem; padding: 0.4rem 0.9rem; border-radius: 8px; cursor: pointer;">Mount SD Card</button>
+                <button onclick="switchTab('system')" style="background: rgba(255, 255, 255, 0.08); border: 1px solid var(--card-border); color: var(--text-color); font-weight: 600; font-size: 0.75rem; padding: 0.4rem 0.85rem; border-radius: 8px; cursor: pointer;">Open SD Panel</button>
+                <button onclick="mountSdCard()" style="background: var(--primary); border: none; color: #FFFFFF; font-weight: 700; font-size: 0.75rem; padding: 0.4rem 0.9rem; border-radius: 8px; cursor: pointer;">Mount SD Card</button>
             </div>
         </div>
 
@@ -1972,95 +2613,105 @@ static const char g_dashboard_html[] = R"html(
                     <span aria-hidden="true" style="font-size: 1.1rem;">📡</span>
                     <div>
                         <div style="font-weight: 700; font-size: 0.84rem; color: #e2c6ff;">No Weather Station Paired Yet</div>
-                        <div style="font-size: 0.75rem; color: var(--text-muted);">Open Station Settings to scan and pair your nearby WS1001 or WS1300 weather station.</div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Open My Station to scan and pair your nearby WS1001 or WS1300 weather station.</div>
                     </div>
                 </div>
-                <button type="button" onclick="switchTab('station')" style="background: rgba(187, 134, 252, 0.2); border: 1px solid #bb86fc; color: #e2c6ff; font-weight: 700; font-size: 0.75rem; padding: 0.38rem 0.85rem; border-radius: 8px; cursor: pointer; font-family: inherit;">Open Station Settings &rarr;</button>
+                <button type="button" onclick="switchTab('station')" style="background: rgba(187, 134, 252, 0.2); border: 1px solid #bb86fc; color: #e2c6ff; font-weight: 700; font-size: 0.75rem; padding: 0.38rem 0.85rem; border-radius: 8px; cursor: pointer; font-family: inherit;">Open My Station &rarr;</button>
             </div>
-            <div class="grid-stats">
-                <div class="card-stat">
-                    <h3>Wi-Fi</h3>
-                    <div class="value" id="wifi-val">-</div>
-                    <div class="sub-text" id="wifi-ssid-val">Connecting...</div>
+            <!-- System Health Strip: one-line status; full diagnostics cards live inside -->
+            <details id="health-strip" class="hs">
+                <summary title="Show full Wi-Fi, MQTT, LoRa and ownership diagnostics">
+                    <span class="hs-i"><span class="hs-d" id="hs-wifi-dot"></span>Wi-Fi <b id="hs-wifi">-</b></span>
+                    <span class="hs-i"><span class="hs-d" id="hs-cloud-dot"></span>WeatherXM Cloud <b id="hs-cloud">-</b></span>
+                    <span class="hs-i"><span class="hs-d" id="hs-station-dot"></span>Station <b id="hs-station">-</b></span>
+                    <span class="hs-i" id="hs-ai-chip" role="link" tabindex="0" title="Open AI Assistants" onclick="event.preventDefault(); event.stopPropagation(); switchTab('ai');" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); switchTab('ai'); }"><span class="hs-d" id="hs-ai-dot"></span>AI: <b id="hs-ai">-</b></span>
+                    <span class="ux-pill hs-all" id="hs-all">Checking&hellip;</span>
+                    <span class="hs-more">Details</span>
+                </summary>
+                <div class="grid-stats">
+                    <div class="card-stat">
+                        <h3>Wi-Fi</h3>
+                        <div class="value" id="wifi-val">-</div>
+                        <div class="sub-text" id="wifi-ssid-val">Connecting...</div>
+                    </div>
+                    <div class="card-stat">
+                        <h3>WeatherXM MQTT</h3>
+                        <div class="value" id="mqtt-val">-</div>
+                        <div class="sub-text" id="mqtt-stats">Tx: - · Err: -</div>
+                    </div>
+                    <div class="card-stat">
+                        <h3>LoRa Radio</h3>
+                        <div class="value status-on" id="lora-link-val">-</div>
+                        <div class="sub-text" id="lora-link-sub">Reception: -</div>
+                    </div>
+                    <div class="card-stat">
+                        <h3>Station Link</h3>
+                        <div class="value" id="link-val">-</div>
+                        <div class="sub-text" id="link-sub">-</div>
+                        <div class="sub-text" id="paired-model-chan" style="display: none;"></div>
+                    </div>
+                    <div class="card-stat">
+                        <h3>Station Ownership</h3>
+                        <div class="value" id="ownership-val">-</div>
+                        <div class="sub-text" id="ownership-sub">Loading ownership state...</div>
+                        <button id="ownership-verify-btn" onclick="requestGpsFix(true)" style="display:none; margin-top:0.35rem; background:rgba(255,183,77,0.12); border:1px solid rgba(255,183,77,0.35); color:#ffb74d; font-weight:600; font-size:0.7rem; padding:0.2rem 0.5rem; border-radius:5px; cursor:pointer;">Verify with GPS response</button>
+                        <div id="operation-mode-val" style="display:none;"></div>
+                        <div id="operation-mode-sub" style="display:none;"></div>
+                    </div>
                 </div>
-                <div class="card-stat">
-                    <h3>WeatherXM MQTT</h3>
-                    <div class="value" id="mqtt-val">-</div>
-                    <div class="sub-text" id="mqtt-stats">Tx: - · Err: -</div>
-                </div>
-                <div class="card-stat">
-                    <h3>LoRa Radio</h3>
-                    <div class="value status-on" id="lora-link-val">-</div>
-                    <div class="sub-text" id="lora-link-sub">Reception: -</div>
-                </div>
-                <div class="card-stat">
-                    <h3>Station Link</h3>
-                    <div class="value" id="link-val">-</div>
-                    <div class="sub-text" id="link-sub">-</div>
-                    <div class="sub-text" id="paired-model-chan" style="display: none;"></div>
-                </div>
-                <div class="card-stat">
-                    <h3>Station Ownership</h3>
-                    <div class="value" id="ownership-val">-</div>
-                    <div class="sub-text" id="ownership-sub">Loading ownership state...</div>
-                    <button id="ownership-verify-btn" onclick="requestGpsFix(true)" style="display:none; margin-top:0.35rem; background:rgba(255,183,77,0.12); border:1px solid rgba(255,183,77,0.35); color:#ffb74d; font-weight:600; font-size:0.7rem; padding:0.2rem 0.5rem; border-radius:5px; cursor:pointer;">Verify with GPS response</button>
-                    <div id="operation-mode-val" style="display:none;"></div>
-                    <div id="operation-mode-sub" style="display:none;"></div>
-                </div>
-            </div>
+            </details>
 
             <div class="layout-main">
-                <!-- Weather Panels Row -->
-                <div class="section-panel">
-                    <h3 style="font-size: 0.9rem; margin-top: 0; margin-bottom: 0.5rem; font-weight: 600; color: var(--text-color); display: flex; align-items: center; gap: 0.4rem; border: none; padding-bottom: 0;">
-                        <span style="display: inline-block; width: 7px; height: 7px; background: #00d2ff; border-radius: 50%; box-shadow: 0 0 6px #00d2ff;"></span>
-                        Latest Weather Conditions
-                    </h3>
-                    <div class="grid-weather">
-                        <div class="card-weather">
-                            <div class="w-title">Temperature</div>
-                            <div class="w-val" id="w-temp">-</div>
+                <!-- Live Weather hero + metric cards -->
+                <div class="wx-top">
+                    <div class="section-panel wx-hero">
+                        <div class="wx-hero-head">
+                            <span class="wx-eyebrow" id="wx-hero-age">Live Weather</span>
+                            <span class="ux-pill" id="wx-hero-badge">-</span>
                         </div>
-                        <div class="card-weather">
-                            <div class="w-title">Feels Like</div>
-                            <div class="w-val" id="w-feels-like">-</div>
+                        <div class="wx-hero-temp" id="w-temp">-</div>
+                        <div class="wx-hero-sub">Feels like <b id="w-feels-like">-</b> &nbsp;&middot;&nbsp; Dew point <b id="w-dew">-</b></div>
+                        <div class="wx-hero-row">
+                            <div class="card-weather">
+                                <div class="w-title"><span class="w-dot" style="background:var(--wx-wind)"></span>Wind &amp; Gust</div>
+                                <div class="w-val" id="w-wind-speed">-</div>
+                                <div class="w-sub"><span id="w-wind-dir">-</span> &middot; Gust <span id="w-wind-gust">-</span></div>
+                            </div>
+                            <div class="card-weather">
+                                <div class="w-title"><span class="w-dot" style="background:var(--wx-precip)"></span>Rain Today</div>
+                                <div class="w-val" id="w-precip-daily">-</div>
+                                <div class="w-sub">Rate <span id="w-precip-rate">-</span></div>
+                            </div>
                         </div>
+                    </div>
+                    <div class="wx-metrics">
                         <div class="card-weather">
-                            <div class="w-title">Humidity</div>
+                            <div class="w-title"><span class="w-dot" style="background:var(--wx-hum)"></span>Humidity</div>
                             <div class="w-val" id="w-humidity">-</div>
                         </div>
                         <div class="card-weather">
-                            <div class="w-title">Wind Speed</div>
-                            <div class="w-val" id="w-wind-speed">-</div>
-                            <div class="w-sub" id="w-wind-dir">-</div>
-                        </div>
-                        <div class="card-weather">
-                            <div class="w-title">Wind Gust</div>
-                            <div class="w-val" id="w-wind-gust">-</div>
-                        </div>
-                        <div class="card-weather">
-                            <div class="w-title">Precip Rate</div>
-                            <div class="w-val" id="w-precip-rate">-</div>
-                            <div class="w-sub" id="w-precip-daily">-</div>
-                        </div>
-                        <div class="card-weather">
-                            <div class="w-title">Pressure</div>
+                            <div class="w-title"><span class="w-dot" style="background:var(--wx-press)"></span>Barometric Pressure</div>
                             <div class="w-val" id="w-pressure">-</div>
                         </div>
                         <div class="card-weather">
-                            <div class="w-title">Solar / UV</div>
-                            <div class="w-val" id="w-irradiance">-</div>
-                            <div class="w-sub" id="w-uv">-</div>
+                            <div class="w-title"><span class="w-dot" style="background:var(--wx-solar)"></span>UV Index &amp; Solar</div>
+                            <div class="w-val" id="w-uv">-</div>
+                            <div class="w-sub" id="w-irradiance">-</div>
+                        </div>
+                        <div class="card-weather">
+                            <div class="w-title"><span class="w-dot" style="background:var(--accent-green-fg)"></span>Station Battery</div>
+                            <div class="w-val" id="w-battery">-</div>
+                            <div class="w-sub" id="w-battery-sub">-</div>
                         </div>
                     </div>
                 </div>
 
                 <div class="section-panel">
-                    <h3 style="font-size: 0.9rem; margin-top: 0; margin-bottom: 0.25rem; font-weight: 600; color: var(--text-color); display: flex; align-items: center; gap: 0.4rem; border: none; padding-bottom: 0;">
-                        <span style="display: inline-block; width: 7px; height: 7px; background: #00f5a0; border-radius: 50%; box-shadow: 0 0 6px #00f5a0;"></span>
+                    <h3 style="font-size: 0.9rem; margin-top: 0; margin-bottom: 0.25rem; font-weight: 700; color: var(--text-color); display: flex; align-items: center; gap: 0.45rem; border: none; padding-bottom: 0;">
+                        <span style="display: inline-block; width: 7px; height: 7px; background: var(--accent-green); border-radius: 50%;"></span>
                         Live Weather Trends
                     </h3>
-                    <p style="color: var(--text-muted); margin-bottom: 0.5rem; font-size: 0.75rem;">Weather station sensor values of last 15 min.</p>
+                    <p style="color: var(--text-muted); margin-bottom: 0.5rem; font-size: 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;"><span>Weather station sensor values of last 15 min.</span><button type="button" class="btn-sm-ctrl" onclick="switchTab('history')">24h History &amp; Trends &rarr;</button></p>
                     <div id="chart-container" style="width: 100%; display: flex; justify-content: center; overflow-x: auto; padding: 0.2rem 0;"></div>
                 </div>
             </div>
@@ -2344,70 +2995,130 @@ static const char g_dashboard_html[] = R"html(
             }
             </style>
 
-            <!-- Station Pairing & Radio Controls Panel -->
-            <div class="section-panel" style="margin-bottom: 1.5rem; padding: 1.5rem;">
-                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem;">
-                    <div>
-                        <h2 style="font-size: 1.2rem; margin-bottom: 0.25rem; border-bottom: none; padding-bottom: 0;">Weather Station Pairing</h2>
-                        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">How this gateway selects the weather station it listens to and uplinks data for.</p>
+            <!-- Outdoor Station Hero -->
+            <div class="section-panel st-hero">
+                <div class="st-hero-ic" aria-hidden="true">&#128225;</div>
+                <div class="st-hero-main">
+                    <div class="st-hero-t">
+                        <h2 id="st-hero-title">Outdoor Station</h2>
+                        <span class="ux-pill" id="st-hero-link">-</span>
+                        <span class="ux-pill" id="st-hero-own" style="display: none;"></span>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 0.5rem;">
-                        <span id="fallback-phase-badge" style="display: none; font-size: 0.65rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; text-transform: uppercase;">-</span>
-                        <span id="uplink-badge" style="font-size: 0.65rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; text-transform: uppercase;">-</span>
-                        <span id="pair-state-badge" style="font-size: 0.65rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; text-transform: uppercase;">-</span>
+                    <div class="st-hero-meta">
+                        <span>ID <b id="st-hero-id" style="font-family: 'JetBrains Mono', ui-monospace, monospace;">-</b></span>
+                        <span>Signal <b id="st-hero-signal">-</b></span>
+                        <span>Last packet <b id="st-hero-last">-</b></span>
+                        <span>Region <b id="st-hero-region">-</b></span>
+                        <span>Battery <b id="st-hero-batt">-</b></span>
                     </div>
                 </div>
-                <!-- Combined Station Target & Detected Candidates Container -->
-                <div id="station-pairing-top-row" style="display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.85rem; align-items: stretch;">
-                    <div id="local-cloud-match-info" style="flex: 1 1 100%; min-width: 280px; font-size: 0.75rem;"></div>
-                    <div id="detected-stations-container" style="display: none; flex: 1 1 calc(50% - 0.375rem); min-width: 280px; flex-direction: column; gap: 0.5rem;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-size: 0.75rem; font-weight: 700; color: #bb86fc; text-transform: uppercase; letter-spacing: 0.5px;">Discovered Stations (RAM Buffer)</span>
-                            <button onclick="clearRecentStations()" class="btn-sm-ctrl" style="font-size: 0.65rem; padding: 0.15rem 0.45rem; color: var(--text-muted); border-color: rgba(255,255,255,0.15);" title="Clear discovered stations buffer from RAM">Clear List</button>
+                <div class="st-hero-act">
+                    <button type="button" class="ux-btn" onclick="wxmOpenScan()" title="Open Station Scan &amp; Radio Setup to discover and pair a station">Re-scan / Pair New</button>
+                    <button type="button" class="ux-btn primary" id="st-hero-reboot" onclick="wxmRebootStation()" disabled title="Remote reboot is available for paired WS1300 stations">Reboot Station</button>
+                </div>
+            </div>
+
+            <!-- RF Health & Station Actions -->
+            <div class="ux-grid2" style="margin-bottom: 0.85rem;">
+                <div class="section-panel ux-card">
+                    <div class="ux-card-h">
+                        <h3>RF Health</h3>
+                        <span class="ux-pill" id="st-rf-pct">-</span>
+                    </div>
+                    <p class="ux-cap" id="st-rf-sub">Share of expected station packets received by this gateway.</p>
+                    <div class="ux-bar"><div id="st-rf-bar"></div></div>
+                    <div class="ux-row"><span>Last packet</span><b id="st-rf-last">-</b></div>
+                    <div class="ux-row"><span>Listening on</span><b id="st-rf-freq">-</b></div>
+                </div>
+                <div class="section-panel ux-card">
+                    <div class="ux-card-h">
+                        <h3>Station Actions</h3>
+                        <span class="ux-pill">Downlink</span>
+                    </div>
+                    <p class="ux-cap">Delivered on the station's next check-in window.</p>
+                    <div class="ux-row">
+                        <span>GPS fix</span>
+                        <button id="btn-req-gps" onclick="requestGpsFix()" style="background: rgba(0, 210, 255, 0.12); border: 1px solid rgba(0, 210, 255, 0.3); color: #00d2ff; font-weight: 600; font-size: 0.7rem; padding: 0.2rem 0.45rem; border-radius: 4px; cursor: pointer; transition: all 0.2s;" title="Force station to turn on GPS and transmit coordinates on next check-in">📡 Request GPS</button>
+                    </div>
+                    <div class="ux-row" title="Auto adapts power based on gateway distance / link quality; Low (2 dBm) for workbench; High (22 dBm) for max range.">
+                        <span>LoRa TX power</span>
+                        <div class="tri-pwr-group" id="sta-tx-pwr-group">
+                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-low" onclick="setStationPowerMode('low')">Low</button>
+                            <button type="button" class="tri-pwr-btn active" id="sta-pwr-btn-auto" onclick="setStationPowerMode('auto')">Auto</button>
+                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-high" onclick="setStationPowerMode('high')">High</button>
                         </div>
-                        <div id="recent-stations-list" style="display: flex; flex-direction: column; gap: 0.5rem; width: 100%;"></div>
+                    </div>
+                    <div class="ux-row" title="Enable/Disable local weather station data communications via LoRa P2P protocol">
+                        <span>LoRa P2P station link</span>
+                        <label class="switch">
+                            <input type="checkbox" id="wxm-p2p-toggle-btn" checked onchange="toggleWxmP2P(this.checked)">
+                            <span class="slider round"></span>
+                        </label>
                     </div>
                 </div>
-                <div class="sniffer-ctrl-container" style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.75rem;">
-                    <!-- Pairing Mode Group -->
-                    <div id="ctrl-autopair" style="display: flex; flex-direction: column; gap: 0.4rem; background: rgba(187, 134, 252, 0.05); border: 1px solid rgba(187, 134, 252, 0.25); padding: 0.6rem 0.75rem; border-radius: 8px; flex: 1.3 1 250px; min-width: 230px;">
-                        <span style="font-size: 0.75rem; font-weight: 700; color: #bb86fc; text-transform: uppercase; letter-spacing: 0.5px;">Pairing Mode</span>
-                        <div class="segment-control" style="display: flex; background: rgba(0, 0, 0, 0.25); padding: 2px; border-radius: 6px; width: 100%;">
+            </div>
+
+            <!-- Active Station Status, Manual Channel Lock Banner, Mismatch Info & Discovered Stations (always visible outside accordions) -->
+            <div id="station-pairing-top-row" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: stretch; margin-bottom: 0.85rem;">
+                <div id="local-cloud-match-info" style="flex: 1 1 100%; min-width: 280px; font-size: 0.75rem;"></div>
+                <div id="detected-stations-container" style="display: none; flex: 1 1 calc(50% - 0.375rem); min-width: 280px; flex-direction: column; gap: 0.5rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span style="font-size: 0.75rem; font-weight: 700; color: var(--wx-press); text-transform: uppercase; letter-spacing: 0.5px;">Discovered Stations</span>
+                        <button onclick="clearRecentStations()" class="btn-sm-ctrl" style="font-size: 0.65rem; padding: 0.15rem 0.45rem; color: var(--text-muted); border-color: var(--card-border);" title="Clear discovered stations list">Clear List</button>
+                    </div>
+                    <div id="recent-stations-list" style="display: flex; flex-direction: column; gap: 0.5rem; width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Change Station & Pairing Mode (collapsed by default so normal users see a clean station view) -->
+            <details id="advanced-pairing-panel" class="wxm-disclosure section-panel">
+                <summary class="wxm-disclosure-summary">
+                    <span>Change Station &amp; Pairing Mode</span>
+                    <span style="margin-inline-start: auto; display: flex; align-items: center; gap: 0.35rem;"><span id="fallback-phase-badge" style="display: none; font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 4px; text-transform: uppercase;">-</span><span id="uplink-badge" style="font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 4px; text-transform: uppercase;">-</span><span id="pair-state-badge" style="font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 4px; text-transform: uppercase;">-</span></span>
+                </summary>
+                <div class="wxm-disclosure-body">
+                    <div id="ctrl-autopair" style="margin-bottom: 0;">
+                        <p class="ux-cap" style="margin-bottom: 0.5rem;">Choose whether this gateway follows your WeatherXM Cloud station assignment, a locally scanned station, or pauses station uplink.</p>
+                        <div class="segment-control" style="display: flex; background: rgba(0, 0, 0, 0.25); padding: 2px; border-radius: 6px; width: 100%; max-width: 360px;">
                             <button id="pair-btn-off" onclick="setPairState('off')" title="Stop weather uplink while preserving the currently selected cloud or local target." style="flex: 1; text-align: center; border: none; background: transparent; color: var(--text-muted); font-size: 0.75rem; font-weight: 600; padding: 0.4rem 0; border-radius: 4px; cursor: pointer; transition: all 0.2s;">OFF</button>
                             <button id="pair-btn-cloud" onclick="setPairState('cloud')" title="Target the station assignment cached from WeatherXM cloud." style="flex: 1; text-align: center; border: none; background: transparent; color: var(--text-muted); font-size: 0.75rem; font-weight: 600; padding: 0.4rem 0; border-radius: 4px; cursor: pointer; transition: all 0.2s;">CLOUD</button>
                             <button id="pair-btn-local" onclick="setPairState('local')" title="Target the locally paired station saved by SCAN." style="flex: 1; text-align: center; border: none; background: transparent; color: var(--text-muted); font-size: 0.75rem; font-weight: 600; padding: 0.4rem 0; border-radius: 4px; cursor: pointer; transition: all 0.2s;">LOCAL</button>
                         </div>
-                        <p id="pair-mode-caption" style="color: var(--text-muted); font-size: 0.73rem; margin: 0; line-height: 1.3; min-height: 1.5em;"></p>
+                        <p id="pair-mode-caption" style="color: var(--text-muted); font-size: 0.73rem; margin: 0.45rem 0 0; line-height: 1.3; min-height: 1.5em;"></p>
                     </div>
+                </div>
+            </details>
 
-                    <!-- Station Scan & Discovery Group -->
-                    <div id="ctrl-scan" style="display: flex; flex-direction: column; gap: 0.45rem; background: rgba(187, 134, 252, 0.04); border: 1px solid rgba(187, 134, 252, 0.22); padding: 0.6rem 0.75rem; border-radius: 8px; flex: 1.7 1 290px; min-width: 260px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-size: 0.75rem; font-weight: 700; color: #bb86fc; text-transform: uppercase; letter-spacing: 0.5px;">Station Scan</span>
-                            <span id="scan-state-badge" style="font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.06); color: var(--text-muted); text-transform: uppercase;">IDLE</span>
-                        </div>
-                        <div id="ctrl-scan-profile" style="display: flex; align-items: center; justify-content: space-between; gap: 0.35rem;">
-                            <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600;">Scan Profile:</span>
-                            <select id="scan-profile-select" onchange="setScanProfile(this.value)" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(187, 134, 252, 0.35); color: #bb86fc; font-size: 0.74rem; padding: 0.2rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer; flex: 1; max-width: 175px;">
+            <!-- Station Scan & Radio Setup (auto-opens while unpaired / scanning) -->
+            <details id="scan-radio-panel" class="wxm-disclosure section-panel">
+                <summary class="wxm-disclosure-summary">
+                    <span>Station Scan &amp; Radio Setup</span>
+                    <span style="margin-inline-start: auto;"><span id="scan-state-badge" style="font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.06); color: var(--text-muted); text-transform: uppercase;">IDLE</span></span>
+                </summary>
+                <div class="wxm-disclosure-body">
+                    <div class="sniffer-ctrl-container ux-grid2" style="margin-bottom: 0;">
+                        <div id="ctrl-scan" style="display: flex; flex-direction: column; gap: 0.5rem;">
+                            <span class="ux-unit-l" style="margin: 0;">Station Scan</span>
+                            <div id="ctrl-scan-profile" style="display: flex; align-items: center; gap: 0.5rem;">
+                            <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600; white-space: nowrap; flex: 0 0 auto;">Scan Profile:</span>
+                            <select id="scan-profile-select" onchange="setScanProfile(this.value)" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(187, 134, 252, 0.35); color: #bb86fc; font-size: 0.78rem; padding: 0.34rem 0.55rem; border-radius: 6px; outline: none; cursor: pointer; flex: 1; min-width: 0;">
                                 <option value="0">All (WS1001 + WS1300)</option>
                                 <option value="1300">WS1300 Only (Multi-Channel)</option>
                                 <option value="1001">WS1001 Only (Single Channel)</option>
                             </select>
                         </div>
-                        <button id="btn-scan-toggle" onclick="toggleDiscoveryScan()" class="btn-sm-ctrl" style="font-weight: 700; font-size: 0.76rem; padding: 0.35rem 0.7rem; background: rgba(187, 134, 252, 0.18); border-color: #bb86fc; color: #bb86fc; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.35rem; width: 100%;">
+                            <button id="btn-scan-toggle" onclick="toggleDiscoveryScan()" class="btn-sm-ctrl" style="font-weight: 700; font-size: 0.76rem; padding: 0.35rem 0.7rem; background: rgba(187, 134, 252, 0.18); border-color: #bb86fc; color: #bb86fc; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 0.35rem; width: 100%;">
                             <span id="btn-scan-icon">🔍</span><span id="btn-scan-text">START SCAN (ALL)</span>
                         </button>
-                        <p id="scan-idle-caption" style="color: var(--text-muted); font-size: 0.73rem; margin: 0; line-height: 1.3;">Sweeps WS1001 base + WS1300 CH0–CH7 in 2 passes (quick + deep). ~11 min total.</p>
-                        <div id="scan-progress-info" style="font-size: 0.75rem; display: none;"></div>
-                    </div>
-
-                    <!-- Radio Group -->
-                    <div style="display: flex; flex-direction: column; gap: 0.4rem; background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); padding: 0.6rem 0.75rem; border-radius: 8px; flex: 1 1 240px; min-width: 220px;">
-                        <span style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Radio</span>
-                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
-                            <div id="ctrl-region" style="display: flex; align-items: center; gap: 0.4rem;">
+                            <p id="scan-idle-caption" style="color: var(--text-muted); font-size: 0.73rem; margin: 0; line-height: 1.3;">Sweeps WS1001 base + WS1300 CH0–CH7 in 2 passes (quick + deep). ~11 min total.</p>
+                            <div id="scan-progress-info" style="font-size: 0.75rem; display: none;"></div>
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+                            <span class="ux-unit-l" style="margin: 0;">Radio</span>
+                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
+                                <div id="ctrl-region" style="display: flex; align-items: center; gap: 0.4rem;">
                                 <span style="font-size: 0.8rem; font-weight: 500; color: var(--text-muted);">Region:</span>
-                                <select id="region-select" onchange="setRegion(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.15rem 0.4rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                <select id="region-select" onchange="setRegion(this.value, this)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.15rem 0.4rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="868">EU 868 MHz</option>
                                     <option value="915">US 915 MHz</option>
                                     <option value="923">AS 923 MHz</option>
@@ -2415,54 +3126,26 @@ static const char g_dashboard_html[] = R"html(
                                     <option value="865">IN 865 MHz</option>
                                 </select>
                             </div>
-                            <div id="ctrl-channel" style="display: flex; align-items: center; gap: 0.4rem;">
+                                <div id="ctrl-channel" style="display: flex; align-items: center; gap: 0.4rem;">
                                 <span style="font-size: 0.8rem; font-weight: 500; color: var(--text-muted);">Channel:</span>
                                 <select id="channel-select" onchange="setChannel(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.15rem 0.4rem; border-radius: 6px; outline: none; cursor: pointer;">
                                 </select>
                             </div>
-                            <div id="ctrl-sniffer" style="display: flex; align-items: center; gap: 0.4rem;">
+                                <div id="ctrl-sniffer" style="display: flex; align-items: center; gap: 0.4rem;">
                                 <span style="font-size: 0.8rem; font-weight: 500; color: var(--text-muted);">Sniffer:</span>
                                 <label class="switch">
                                     <input type="checkbox" id="sniff-toggle" onchange="toggleSniff()">
                                     <span class="slider round"></span>
                                 </label>
                             </div>
-                        </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.2rem;">
-                            <p style="color: var(--text-muted); font-size: 0.72rem; margin: 0;">Listen frequency &amp; packet capture.</p>
-                            <button id="btn-req-gps" onclick="requestGpsFix()" style="background: rgba(0, 210, 255, 0.12); border: 1px solid rgba(0, 210, 255, 0.3); color: #00d2ff; font-weight: 600; font-size: 0.7rem; padding: 0.2rem 0.45rem; border-radius: 4px; cursor: pointer; transition: all 0.2s;" title="Force station to turn on GPS and transmit coordinates on next check-in">📡 Request GPS</button>
+                            </div>
+                            <p class="ux-cap">Listen frequency &amp; packet capture. Channel is locked while a station is paired; changing region prompts before disconnecting.</p>
                         </div>
                     </div>
                 </div>
-            
-                <div style="margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--card-border); display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.75rem;">
-                    <!-- WeatherXM LoRa P2P Station Link Control -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">WeatherXM LoRa P2P Station Link</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);">Enable/Disable local weather station data communications via LoRa P2P protocol</div>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="wxm-p2p-toggle-btn" checked onchange="toggleWxmP2P(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
+            </details>
 
-                    <!-- Station TX Power Control (Tri-state: Low / Auto / High) -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; gap: 1rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">Station LoRa TX Power</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);">Auto adapts power based on gateway distance / link quality; Low (2 dBm) for workbench; High (22 dBm) for max range, Auto for adapting to minimum power with no packet loss.</div>
-                        </div>
-                        <div class="tri-pwr-group" id="sta-tx-pwr-group">
-                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-low" onclick="setStationPowerMode('low')">Low</button>
-                            <button type="button" class="tri-pwr-btn active" id="sta-pwr-btn-auto" onclick="setStationPowerMode('auto')">Auto</button>
-                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-high" onclick="setStationPowerMode('high')">High</button>
-                        </div>
-                    </div>
-
-                </div>
-            </div>
+            <div class="ux-section-label">Pro &amp; Mesh Modules</div>
 
             <!-- Advanced Mesh & Radio Diagnostics (Native <details> Accordions, Closed by Default) -->
             <div aria-label="Advanced Mesh and Radio Diagnostics">
@@ -2485,7 +3168,7 @@ static const char g_dashboard_html[] = R"html(
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
                             <div style="font-size: 0.8rem; color: var(--text-muted);">Region &amp; Preset</div>
                             <div style="display: flex; align-items: center; gap: 0.4rem;">
-                                <select id="meshtastic-gw-region" onchange="setRegion(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                <select id="meshtastic-gw-region" onchange="setRegion(this.value, this)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="868">EU 868 MHz</option>
                                     <option value="915">US 915 MHz</option>
                                     <option value="923">AS 923 MHz</option>
@@ -2723,7 +3406,7 @@ static const char g_dashboard_html[] = R"html(
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
                             <div style="font-size: 0.8rem; color: var(--text-muted);">Region &amp; RF Profile</div>
                             <div style="display: flex; align-items: center; gap: 0.4rem;">
-                                <select id="meshcore-gw-region" onchange="setRegion(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                <select id="meshcore-gw-region" onchange="setRegion(this.value, this)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="868">EU 868 MHz</option>
                                     <option value="915">US 915 MHz</option>
                                     <option value="923">AS 923 MHz</option>
@@ -3125,7 +3808,7 @@ static const char g_dashboard_html[] = R"html(
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end;">
                     <button onclick="resetWeatherPolicyBaseline()" style="background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Reset Baseline</button>
                     <button onclick="resetWeatherPolicyDefaults()" style="background: rgba(255, 193, 7, 0.15); border: 1px solid rgba(255, 193, 7, 0.3); color: #ffc107; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Reset to Defaults</button>
-                    <button onclick="saveWeatherPolicy()" style="background: linear-gradient(135deg, #00d2ff, #007bff); border: none; color: #fff; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1.25rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Save Policy</button>
+                    <button onclick="saveWeatherPolicy()" style="background: var(--primary); border: none; color: #FFFFFF; font-weight: 700; font-size: 0.8rem; padding: 0.45rem 1.25rem; border-radius: 8px; cursor: pointer; transition: background 0.16s ease;">Save Policy</button>
                 </div>
                 </div>
 
@@ -3182,257 +3865,288 @@ static const char g_dashboard_html[] = R"html(
             </div>
         </div>
 
-        <!-- AI & Agents View -->
+        <!-- AI Assistants View -->
         <div id="page-ai" class="page-content" style="display: none;">
-            <!-- Section 1: 1-Click Self-Onboarding Prompt & SKILL.md Pack -->
-            <div id="ai-bridge-panel" class="section-panel" style="margin-bottom: 1.25rem; padding: 1.4rem 1.5rem; border-color: rgba(0, 245, 160, 0.28); background: linear-gradient(160deg, rgba(0, 245, 160, 0.04), rgba(16, 22, 36, 0.92));">
-                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem;">
+            <!-- Card 0: Connected AI Assistants (OpenClaw on the LAN + every Cloud MCP client) -->
+            <div id="ai-roster-panel" class="section-panel" style="margin-bottom: 1.15rem; padding: 1.25rem 1.5rem;">
+                <div style="margin-bottom: 0.55rem;">
+                    <h2 style="font-size: 1.22rem; margin: 0 0 0.25rem 0; border-bottom: none; padding-bottom: 0; display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+                        <span>Connected AI Assistants</span>
+                        <span id="ai-roster-count" style="font-size: 0.7rem; padding: 0.16rem 0.52rem; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--text-muted); font-weight: 700;">0</span>
+                    </h2>
+                    <p style="color: var(--text-muted); font-size: 0.83rem; margin: 0;">Every assistant that can read this station and use its screen. Remove any of them here at any time.</p>
+                </div>
+                <div id="ai-roster-list"><div class="ai-roster-note">Loading&hellip;</div></div>
+                <div id="ai-roster-msg" role="status" aria-live="polite" style="font-size: 0.74rem; color: var(--text-muted); min-height: 1rem; margin-top: 0.35rem;"></div>
+                <div id="ai-roster-foot" style="display: none; margin-top: 0.15rem; text-align: right;">
+                    <button type="button" id="ai-cb-unpair-btn" class="ai-danger-link" onclick="unpairCloudAiBridge()">Unpair All Cloud AI</button>
+                </div>
+            </div>
+
+            <!-- Card 1 (Hero): Cloud AI Chat Apps (Claude / ChatGPT / Grok) -->
+            <div id="ai-bridge-panel" class="section-panel" style="margin-bottom: 1.15rem; padding: 1.4rem 1.5rem; border-color: var(--card-border);">
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.9rem;">
                     <div>
                         <h2 style="font-size: 1.22rem; margin: 0 0 0.25rem 0; border-bottom: none; padding-bottom: 0; display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
-                            <span>AI Agent Self-Onboarding &amp; Skill Pack</span>
-                            <span class="badge-slot" style="background: rgba(0, 245, 160, 0.15); color: #00f5a0; font-size: 0.65rem; padding: 0.12rem 0.48rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">OpenClaw &middot; Claude &middot; Cursor &middot; HA</span>
+                            <span>Talk to your station with Claude, ChatGPT or Grok</span>
+                            <span id="ai-cb-status-badge" style="font-size: 0.7rem; padding: 0.16rem 0.52rem; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--text-muted); font-weight: 700;">Ready</span>
                         </h2>
-                        <p style="color: var(--text-muted); font-size: 0.83rem; margin: 0;">
-                            Paste this prompt into OpenClaw, Claude Code, Antigravity, Codex, or Cursor — or drop <code style="color: #00f5a0;">SKILL.md</code> into your agent's skills folder. All live IPs, hardware IDs, and paired station details are pre-filled automatically.
-                        </p>
+                        <p style="color: var(--text-muted); font-size: 0.83rem; margin: 0;">Works from anywhere &mdash; ask about your live weather, history, or push cards to the 480&times;480 screen. Nothing to set up on your router.</p>
                     </div>
-                    <span id="ai-bridge-header-badge" class="badge-slot" style="background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.73rem; padding: 0.24rem 0.6rem; border-radius: 6px;">Local REST Ready</span>
                 </div>
 
-                <pre id="ai-onboard-prompt-text" style="background: rgba(5, 8, 15, 0.78); border: 1px solid rgba(0, 245, 160, 0.22); border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.76rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #d8ffe9; white-space: pre-wrap; max-height: 195px; overflow-y: auto; margin: 0 0 0.9rem 0; line-height: 1.45;"></pre>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.85rem; margin-bottom: 0.95rem;">
+                    <!-- Step 1: get the code (shown here and on the WG1200 screen) -->
+                    <div id="ai-cb-step1-box" style="padding: 0.9rem 1rem; background: rgba(187,134,252,0.07); border: 1px solid rgba(187,134,252,0.28); border-radius: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 0.55rem;">
+                        <div>
+                            <div style="font-size: 0.72rem; font-weight: 700; color: #bb86fc; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.25rem;">Step 1 &middot; Get your 6-digit code</div>
+                            <div style="font-size: 0.77rem; color: var(--text-muted); line-height: 1.45; margin-bottom: 0.45rem;">This code links your AI app to this specific WG1200.</div>
+                            <div id="ai-cb-code-row" style="display: none; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.3rem;">
+                                <div id="ai-cb-pair-code-box" role="button" tabindex="0" title="Click to copy" onclick="copyCloudPairCode()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); copyCloudPairCode(); }" style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 1.9rem; font-weight: 800; letter-spacing: 0.2em; line-height: 1.15; color: var(--accent-green-fg); background: rgba(5,8,15,0.55); padding: 0.3rem 0.45rem 0.3rem 0.65rem; border-radius: 8px; cursor: pointer; user-select: all;"></div>
+                                <button type="button" id="ai-cb-copy-code-btn" onclick="copyCloudPairCode()" class="btn-sm-ctrl" style="font-weight: 600;">Copy code</button>
+                                <span id="ai-cb-code-countdown" style="font-size: 0.74rem; color: var(--text-muted); font-variant-numeric: tabular-nums;"></span>
+                            </div>
+                            <div id="ai-cb-status-msg" role="status" aria-live="polite" style="font-size: 0.72rem; color: var(--text-muted); min-height: 1rem;"></div>
+                        </div>
+                        <button type="button" id="ai-cb-pair-btn" onclick="pairCloudAiBridge()" style="background: var(--primary); border: none; color: #FFFFFF; font-weight: 700; font-size: 0.8rem; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; align-self: flex-start;">Get my code</button>
+                    </div>
 
-                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;">
-                    <button type="button" id="ai-onboard-copy-btn" onclick="copyTextWithFeedback('ai-onboard-prompt-text', 'ai-onboard-copy-btn', '📋 Copy Prompt for My Agent')" style="background: linear-gradient(135deg, #00f5a0, #00d2ff); color: #051923; font-weight: 700; font-size: 0.8rem; padding: 0.5rem 1.05rem; border-radius: 8px; border: none; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 245, 160, 0.22);">
-                        📋 Copy Prompt for My Agent
-                    </button>
-                    <a href="/SKILL.md?download=1" download="SKILL.md" style="display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(0, 245, 160, 0.13); border: 1px solid rgba(0, 245, 160, 0.38); color: #00f5a0; font-weight: 700; font-size: 0.78rem; padding: 0.46rem 0.9rem; border-radius: 8px; text-decoration: none;">
-                        ⬇️ Download SKILL.md
-                    </a>
-                    <a href="/SKILL.md" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 0.3rem; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text-color); font-weight: 600; font-size: 0.77rem; padding: 0.46rem 0.8rem; border-radius: 8px; text-decoration: none;">
-                        Open /SKILL.md ↗
-                    </a>
-                    <a href="/llms.txt" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 0.3rem; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text-color); font-weight: 600; font-size: 0.77rem; padding: 0.46rem 0.8rem; border-radius: 8px; text-decoration: none;">
-                        Open /llms.txt ↗
-                    </a>
+                    <!-- Step 2: connector link. Dimmed until a code is live, but always clickable. -->
+                    <div id="ai-cb-step2-box" data-ready="0" style="padding: 0.9rem 1rem; background: rgba(255,255,255,0.025); border: 1px solid var(--card-border); border-radius: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 0.55rem; opacity: 0.6; transition: opacity 0.25s ease, border-color 0.25s ease;">
+                        <div>
+                            <div style="font-size: 0.72rem; font-weight: 700; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.25rem;">Step 2 &middot; Copy connector link</div>
+                            <div style="font-size: 0.77rem; color: var(--text-muted); line-height: 1.45; margin-bottom: 0.45rem;">Paste this link under <strong>Connectors</strong> (or <strong>Apps</strong>) in Claude, ChatGPT or Grok. Enter your code when it asks, then tap <strong>Approve</strong> on the WG1200 screen.</div>
+                            <code id="ai-cb-mcp-url-inline" style="display: block; color: #e9d5ff; font-size: 0.82rem; font-weight: 700; word-break: break-all; background: rgba(5,8,15,0.55); padding: 0.42rem 0.55rem; border-radius: 6px;">https://esp.weatherxm.com/mcp</code>
+                            <div id="ai-cb-step2-cue" style="font-size: 0.72rem; color: var(--text-muted); min-height: 1rem; margin-top: 0.4rem;">Get your code first &mdash; you can still copy the link any time.</div>
+                        </div>
+                        <button type="button" id="ai-cb-copy-url-btn" onclick="copyTextWithFeedback('ai-cb-mcp-url-inline', 'ai-cb-copy-url-btn', 'Copy link')" style="background: rgba(187,134,252,0.2); border: 1px solid rgba(187,134,252,0.5); color: #f3e8ff; font-weight: 700; font-size: 0.78rem; padding: 0.48rem 0.9rem; border-radius: 8px; cursor: pointer; align-self: flex-start;">Copy link</button>
+                    </div>
                 </div>
+
+                <!-- First-chat aha-moment strip -->
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; padding: 0.65rem 0.85rem; background: rgba(0,245,160,0.06); border: 1px solid rgba(0,245,160,0.22); border-radius: 10px;">
+                    <div style="font-size: 0.78rem; color: var(--text-color);">
+                        <span style="color: var(--text-muted);">Try asking once connected:</span>
+                        <strong id="ai-sample-question" style="color: #00f5a0; margin-left: 0.25rem;">What's the wind doing on my roof right now, and show a summary card on my WG1200 screen?</strong>
+                    </div>
+                    <button type="button" id="ai-sample-copy-btn" onclick="copyTextWithFeedback('ai-sample-question', 'ai-sample-copy-btn', 'Copy question')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 600; white-space: nowrap;">Copy question</button>
+                </div>
+
+                <details style="margin-top: 0.65rem; font-size: 0.75rem; color: var(--text-muted);">
+                    <summary style="cursor: pointer; user-select: none; font-weight: 600;">Optional: full onboarding prompt for your assistant</summary>
+                    <div style="margin-top: 0.5rem;">
+                        <pre id="ai-onboard-prompt-text" style="background: var(--code-bg); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.75rem 0.9rem; font-size: 0.74rem; color: var(--code-fg); white-space: pre-wrap; max-height: 170px; overflow-y: auto; margin: 0 0 0.55rem 0; line-height: 1.45;"></pre>
+                        <button type="button" id="ai-onboard-copy-btn" onclick="copyTextWithFeedback('ai-onboard-prompt-text', 'ai-onboard-copy-btn', 'Copy prompt')" class="btn-sm-ctrl" style="color: var(--accent-blue); border-color: rgba(56,189,248,0.4); font-weight: 600;">Copy prompt</button>
+                    </div>
+                </details>
             </div>
 
-            <!-- Section 2: Platform Integration Sub-Tabs -->
-            <div id="ai-bridge-content" class="section-panel" style="margin-bottom: 1.25rem; padding: 1.25rem 1.5rem;" oninput="g_isAiBridgeEditing = true;">
-                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.65rem;">
-                    <div>
-                        <h2 style="font-size: 1.15rem; margin: 0 0 0.2rem 0; border-bottom: none; padding-bottom: 0;">Platform Bridges &amp; Ready-to-Use Configs</h2>
-                        <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0;">Choose how your AI agent or smart-home hub connects to this WG1200.</p>
-                    </div>
-                    <button type="button" onclick="saveAiBridgeConfig()" style="background: linear-gradient(135deg, #00f5a0, #00d2ff); border: none; color: #051923; font-weight: 700; font-size: 0.78rem; padding: 0.45rem 1.1rem; border-radius: 7px; cursor: pointer;">
-                        Save AI Bridge Settings
-                    </button>
-                </div>
-
-                <div class="ai-tablist" id="ai-platform-tablist" role="tablist" focusgroup="tablist nomemory" aria-label="AI and Smart Home Platform Integrations">
-                    <button type="button" role="tab" id="ai-ptab-openclaw" aria-selected="true" focusgroupstart onclick="selectAiPlatformTab('openclaw')">🦞 OpenClaw (LAN)</button>
-                    <button type="button" role="tab" id="ai-ptab-mcp" aria-selected="false" onclick="selectAiPlatformTab('mcp')">☁️ Cloud MCP (Claude / Cursor)</button>
-                    <button type="button" role="tab" id="ai-ptab-ha" aria-selected="false" onclick="selectAiPlatformTab('ha')">🏠 Home Assistant (YAML)</button>
-                    <button type="button" role="tab" id="ai-ptab-lan" aria-selected="false" onclick="selectAiPlatformTab('lan')">📷 LAN &amp; Camera Proxy</button>
-                </div>
-
-                <div>
-                    <!-- Tab 1: OpenClaw (LAN) -->
-                    <div role="tabpanel" id="ai-ppanel-openclaw" aria-labelledby="ai-ptab-openclaw">
-                        <div class="ai-tabpanel-inner">
-                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: start;">
-                                <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.65rem;">
-                                        <div>
-                                            <div style="font-weight: 700; font-size: 0.9rem; color: #00d2ff; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
-                                                <span>Native OpenClaw Node (v2)</span>
-                                                <span id="ai-oc-status-badge" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--text-muted);">Disabled</span>
-                                            </div>
-                                            <div style="font-size: 0.72rem; color: var(--text-muted);">Ed25519 challenge-response + 2-way <code style="color: #00d2ff;">node.event</code> push</div>
-                                        </div>
-                                        <label class="switch">
-                                            <input type="checkbox" id="ai-oc-enabled" onchange="g_isAiBridgeEditing = true;">
-                                            <span class="slider round"></span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem;">
-                                        <div>
-                                            <label for="ai-oc-uri" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Gateway WebSocket URI (or paste Base64 Setup Code)</label>
-                                            <input type="text" id="ai-oc-uri" placeholder="ws://192.168.1.50:18789" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
-                                        </div>
-                                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
-                                            <div>
-                                                <label for="ai-oc-token" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Bootstrap Token</label>
-                                                <input type="password" id="ai-oc-token" placeholder="Optional token" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
-                                            </div>
-                                            <div>
-                                                <label for="ai-oc-setup-code" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">One-Step Setup Code</label>
-                                                <input type="text" id="ai-oc-setup-code" placeholder="Base64 JSON code" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #00f5a0; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
-                                            </div>
-                                        </div>
-                                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
-                                            <div>
-                                                <label for="ai-oc-gust-th" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Auto-Alert Gust (m/s)</label>
-                                                <input type="number" id="ai-oc-gust-th" step="0.5" min="3" max="60" value="15.0" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.32rem 0.5rem; border-radius: 6px;">
-                                            </div>
-                                            <div>
-                                                <label for="ai-oc-rain-th" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Auto-Alert Rain (mm/h)</label>
-                                                <input type="number" id="ai-oc-rain-th" step="0.5" min="1" max="100" value="10.0" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.32rem 0.5rem; border-radius: 6px;">
-                                            </div>
-                                        </div>
-                                        <div style="font-size: 0.71rem; color: var(--text-muted); font-family: monospace; background: rgba(0,0,0,0.28); padding: 0.4rem 0.55rem; border-radius: 6px; word-break: break-all;">
-                                            Node ID: <span id="ai-oc-device-id" style="color: #00d2ff;">-</span>
-                                        </div>
-                                    </div>
+            <!-- Card 2: OpenClaw & Home Assistant -->
+            <div id="ai-bridge-content" class="section-panel" style="margin-bottom: 1.15rem; padding: 1.25rem 1.5rem;">
+                <h2 style="font-size: 1.1rem; margin: 0 0 0.85rem 0; border-bottom: none; padding-bottom: 0;">OpenClaw &amp; Home Assistant</h2>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1rem; align-items: start;">
+                    <!-- OpenClaw -->
+                    <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; min-width: 0;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.6rem;">
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.9rem; color: #00d2ff; display: flex; align-items: center; gap: 0.45rem;">
+                                    <span>OpenClaw</span>
+                                    <span id="ai-oc-status-badge" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--text-muted);">Off</span>
                                 </div>
-
-                                <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem;">
-                                        <span style="font-weight: 700; font-size: 0.84rem; color: #fff;">OpenClaw Host 3-Step Quick Setup</span>
-                                        <button type="button" id="ai-oc-cli-copy-btn" onclick="copyTextWithFeedback('ai-oc-cli-snippet', 'ai-oc-cli-copy-btn', 'Copy CLI')" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.35); font-weight: 600;">Copy CLI</button>
-                                    </div>
-                                    <p style="color: var(--text-muted); font-size: 0.74rem; margin: 0 0 0.55rem 0; line-height: 1.4;">
-                                        Run on your OpenClaw machine (or let your OpenClaw agent self-pair using the prompt above):
-                                    </p>
-                                    <pre id="ai-oc-cli-snippet" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.7rem; font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #bfefff; white-space: pre-wrap; overflow-x: auto; margin: 0; line-height: 1.42;"></pre>
-                                </div>
+                                <div style="font-size: 0.73rem; color: var(--text-muted);">Pair this gateway with your local OpenClaw agent</div>
                             </div>
+                            <label class="switch">
+                                <input type="checkbox" id="ai-oc-enabled" onchange="patchAiConfig({ openclaw_enabled: this.checked }, 'ai-oc-save-msg')">
+                                <span class="slider round"></span>
+                            </label>
                         </div>
-                    </div>
-
-                    <!-- Tab 2: Cloud MCP (Claude / Cursor) -->
-                    <div role="tabpanel" id="ai-ppanel-mcp" aria-labelledby="ai-ptab-mcp" hidden="until-found">
-                        <div class="ai-tabpanel-inner">
-                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: start;">
-                                <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.65rem;">
-                                        <div>
-                                            <div style="font-weight: 700; font-size: 0.9rem; color: #bb86fc; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
-                                                <span>Cloud MCP / OpenAPI Bridge</span>
-                                                <span id="ai-cb-status-badge" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--text-muted);">Disabled</span>
-                                            </div>
-                                            <div style="font-size: 0.72rem; color: var(--text-muted);">NAT-free outbound WSS tunnel + 480&times;480 JPEG transcoder</div>
-                                        </div>
-                                        <label class="switch">
-                                            <input type="checkbox" id="ai-cb-enabled" onchange="g_isAiBridgeEditing = true;">
-                                            <span class="slider round"></span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem;">
-                                        <div>
-                                            <label for="ai-cb-url" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Cloud Bridge WebSocket URL</label>
-                                            <input type="text" id="ai-cb-url" placeholder="wss://esp.weatherxm.com/ws/device" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
-                                        </div>
-                                        <div>
-                                            <label for="ai-cb-token" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Device Secret Token (auto-filled by 6-digit pairing or custom)</label>
-                                            <input type="password" id="ai-cb-token" placeholder="Paired automatically or enter token" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
-                                        </div>
-                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.2rem; flex-wrap: wrap;">
-                                            <button type="button" onclick="pairCloudAiBridge()" style="background: rgba(187, 134, 252, 0.18); border: 1px solid rgba(187, 134, 252, 0.45); color: #bb86fc; font-weight: 700; font-size: 0.74rem; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">🔑 Generate 6-Digit Pairing Code</button>
-                                            <span id="ai-cb-pair-code-box" style="font-family: monospace; font-size: 0.85rem; font-weight: 700; color: #00f5a0;"></span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem;">
-                                        <span style="font-weight: 700; font-size: 0.84rem; color: #fff;">Claude Desktop / Cursor <code style="color: #bb86fc;">mcpServers</code></span>
-                                        <button type="button" id="ai-mcp-copy-btn" onclick="copyTextWithFeedback('ai-mcp-json-snippet', 'ai-mcp-copy-btn', 'Copy JSON')" class="btn-sm-ctrl" style="color: #bb86fc; border-color: rgba(187,134,252,0.4); font-weight: 600;">Copy JSON</button>
-                                    </div>
-                                    <p style="color: var(--text-muted); font-size: 0.74rem; margin: 0 0 0.55rem 0; line-height: 1.4;">
-                                        Generate a 6-digit pairing code to bind your gateway on the remote MCP bridge, then add this block to your MCP client config:
-                                    </p>
-                                    <pre id="ai-mcp-json-snippet" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.7rem; font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9d5ff; white-space: pre-wrap; overflow-x: auto; margin: 0; line-height: 1.42;"></pre>
-                                </div>
-                            </div>
+                        <div style="display: flex; gap: 0.45rem; align-items: center;">
+                            <input type="text" id="ai-oc-uri" placeholder="Paste OpenClaw Setup Code or ws://192.168.1.50:18789" oninput="g_isAiBridgeEditing = true;" style="flex: 1; min-width: 0; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.38rem 0.55rem; border-radius: 6px;">
+                            <button type="button" onclick="saveOpenClawCard()" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.45); font-weight: 700; white-space: nowrap;">Connect / Save</button>
                         </div>
-                    </div>
-
-                    <!-- Tab 3: Home Assistant (YAML) -->
-                    <div role="tabpanel" id="ai-ppanel-ha" aria-labelledby="ai-ptab-ha" hidden="until-found">
-                        <div class="ai-tabpanel-inner">
-                            <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
-                                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem;">
+                        <div id="ai-oc-save-msg" style="font-size: 0.71rem; color: var(--text-muted); margin-top: 0.35rem; min-height: 1rem;"></div>
+                        <details id="ai-oc-creds-details" style="margin-top: 0.5rem; font-size: 0.73rem; color: var(--text-muted);">
+                            <summary style="cursor: pointer; user-select: none;">Advanced OpenClaw settings (token, session key, alert thresholds, CLI)</summary>
+                            <div style="margin-top: 0.55rem; display: flex; flex-direction: column; gap: 0.5rem;">
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem;">
                                     <div>
-                                        <div style="font-weight: 700; font-size: 0.88rem; color: #fff;">Home Assistant <code style="color: #00f5a0;">configuration.yaml</code> (Pre-Filled with Live IP &amp; Units)</div>
-                                        <div style="font-size: 0.74rem; color: var(--text-muted);">Advertises <code style="color: #00d2ff;">_weatherxm._tcp.local.</code> on mDNS/Zeroconf. Includes local polling weather sensors + 480&times;480 LCD &amp; buzzer <code style="color: #00d2ff;">rest_command</code> services.</div>
+                                        <label for="ai-oc-token" style="display: block; margin-bottom: 0.2rem;">Gateway Token (optional)</label>
+                                        <input type="password" id="ai-oc-token" placeholder="Shared token" oninput="g_isAiBridgeEditing = true;" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
                                     </div>
-                                    <button type="button" id="ai-ha-copy-btn" onclick="copyTextWithFeedback('ai-ha-yaml-snippet', 'ai-ha-copy-btn', 'Copy YAML')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 700;">Copy YAML</button>
+                                    <div>
+                                        <label for="ai-oc-session-key" style="display: block; margin-bottom: 0.2rem;">Session Key</label>
+                                        <input type="text" id="ai-oc-session-key" placeholder="main" value="main" oninput="g_isAiBridgeEditing = true;" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                    </div>
+                                    <div>
+                                        <label for="ai-oc-gust-th" style="display: block; margin-bottom: 0.2rem;">Gust Alert (m/s)</label>
+                                        <input type="number" id="ai-oc-gust-th" step="0.5" min="3" max="60" value="15.0" oninput="g_isAiBridgeEditing = true;" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                    </div>
+                                    <div>
+                                        <label for="ai-oc-rain-th" style="display: block; margin-bottom: 0.2rem;">Rain Alert (mm/h)</label>
+                                        <input type="number" id="ai-oc-rain-th" step="0.5" min="1" max="100" value="5.0" oninput="g_isAiBridgeEditing = true;" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                    </div>
                                 </div>
-                                <pre id="ai-ha-yaml-snippet" style="background: rgba(5, 8, 15, 0.82); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.75rem; font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #d1fae5; white-space: pre; overflow-x: auto; max-height: 260px; overflow-y: auto; margin: 0; line-height: 1.42;"></pre>
+                                <div style="font-size: 0.71rem; font-family: monospace; background: rgba(0,0,0,0.28); padding: 0.4rem 0.55rem; border-radius: 6px; word-break: break-all;">
+                                    Node ID: <span id="ai-oc-device-id" style="color: #00d2ff;">-</span>
+                                </div>
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 0.2rem;">
+                                    <span style="font-weight: 600; color: #fff;">OpenClaw Host CLI Setup</span>
+                                    <button type="button" id="ai-oc-cli-copy-btn" onclick="copyTextWithFeedback('ai-oc-cli-snippet', 'ai-oc-cli-copy-btn', 'Copy CLI')" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.35); font-weight: 600;">Copy CLI</button>
+                                </div>
+                                <pre id="ai-oc-cli-snippet" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.65rem; font-size: 0.7rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #bfefff; white-space: pre-wrap; overflow-x: auto; margin: 0; line-height: 1.4;"></pre>
                             </div>
-                        </div>
+                        </details>
                     </div>
 
-                    <!-- Tab 4: LAN & Camera Proxy -->
-                    <div role="tabpanel" id="ai-ppanel-lan" aria-labelledby="ai-ptab-lan" hidden="until-found">
-                        <div class="ai-tabpanel-inner">
-                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: start;">
-                                <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.65rem;">
-                                        <div>
-                                            <div style="font-weight: 700; font-size: 0.9rem; color: #00f5a0;">LAN &amp; Camera Subnet Proxy</div>
-                                            <div style="font-size: 0.72rem; color: var(--text-muted);">RFC1918 subnet guard + mDNS/ARP scanner &amp; JPEG camera relay</div>
-                                        </div>
-                                        <label class="switch">
-                                            <input type="checkbox" id="ai-lan-enabled" onchange="g_isAiBridgeEditing = true;">
-                                            <span class="slider round"></span>
-                                        </label>
-                                    </div>
-                                    <div style="font-size: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem;">
-                                        <div>
-                                            <label for="ai-cam-url" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Default LAN Camera Snapshot URL (JPEG)</label>
-                                            <input type="text" id="ai-cam-url" placeholder="http://192.168.1.80/snap.jpeg" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
-                                        </div>
-                                        <p style="color: var(--text-muted); font-size: 0.72rem; margin: 0; line-height: 1.4;">
-                                            When enabled, authorized OpenClaw / Cloud MCP agents can discover LAN services and fetch snapshots restricted strictly to this gateway's local IPv4 subnet.
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
-                                    <div style="font-weight: 700; font-size: 0.84rem; color: #fff; margin-bottom: 0.45rem;">Interactive LAN &amp; Camera Diagnostics</div>
-                                    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem;">
-                                        <button type="button" onclick="runLanDiscoverTest()" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.4); font-weight: 600;">🔍 Discover Subnet Devices</button>
-                                        <button type="button" onclick="testCameraSnapshotOnLcd()" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 600;">📷 Test Camera Snapshot on LCD</button>
-                                    </div>
-                                    <pre id="ai-lan-discover-output" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.7rem; font-size: 0.71rem; font-family: monospace; color: var(--text-muted); white-space: pre-wrap; max-height: 140px; overflow-y: auto; margin: 0;">Click "Discover Subnet Devices" to run an mDNS + ARP table scan from the WG1200.</pre>
-                                </div>
-                            </div>
+                    <!-- Home Assistant -->
+                    <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; min-width: 0;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem;">
+                            <div style="font-weight: 700; font-size: 0.9rem; color: #00f5a0;">Home Assistant</div>
+                            <button type="button" id="ai-ha-copy-btn" onclick="copyTextWithFeedback('ai-ha-yaml-snippet', 'ai-ha-copy-btn', 'Copy YAML')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 700;">Copy YAML</button>
                         </div>
+                        <p style="font-size: 0.75rem; color: var(--text-muted); margin: 0 0 0.55rem 0; line-height: 1.45;">
+                            Ready-to-paste <code style="color: #00f5a0;">configuration.yaml</code> with your live IP, units, weather sensors, and 480&times;480 display actions.
+                        </p>
+                        <details style="font-size: 0.73rem; color: var(--text-muted);">
+                            <summary style="cursor: pointer; user-select: none;">Preview YAML</summary>
+                            <pre id="ai-ha-yaml-snippet" style="background: rgba(5, 8, 15, 0.82); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.65rem; font-size: 0.7rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #d1fae5; white-space: pre; overflow-x: auto; max-height: 220px; overflow-y: auto; margin: 0.45rem 0 0 0; line-height: 1.4;"></pre>
+                        </details>
                     </div>
+
                 </div>
             </div>
 
-            <!-- Section 3: 480x480 Live Display & Buzzer Testbench -->
-            <div class="section-panel" style="margin-bottom: 1.5rem; padding: 1.35rem 1.5rem;">
-                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1rem;">
-                    <div>
-                        <h2 style="font-size: 1.15rem; margin: 0 0 0.2rem 0; border-bottom: none; padding-bottom: 0;">480&times;480 Live Display &amp; Buzzer Testbench</h2>
-                        <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0;">Test agent alert cards, 2-way capacitive touch questions, and buzzer patterns directly on the physical WG1200 screen.</p>
+            <!-- Card 3 (Collapsed): Cameras, Developers & Diagnostics -->
+            <details class="section-panel" style="margin-bottom: 1.15rem; padding: 1.1rem 1.5rem;">
+                <summary style="cursor: pointer; user-select: none; font-weight: 700; font-size: 1rem; color: #fff; list-style: revert;">
+                    Cameras, Developers &amp; Diagnostics <span style="font-weight: 500; font-size: 0.78rem; color: var(--text-muted); margin-left: 0.4rem;">Sky Cam &amp; Home Network &middot; API key (/pair) &middot; Custom Cloud Bridge &amp; Docs &middot; Diagnostics</span>
+                </summary>
+                <div style="margin-top: 1rem; display: flex; flex-direction: column; gap: 1rem;">
+                    <!-- Sky Cam & Home Network -->
+                    <div style="padding: 0.9rem 1rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; min-width: 0;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.55rem;">
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.9rem; color: #fff; display: flex; align-items: center; gap: 0.45rem;">
+                                    <span>Sky Cam &amp; Home Network</span>
+                                    <span id="ai-lan-status-badge" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--text-muted);">Off</span>
+                                </div>
+                                <div style="font-size: 0.73rem; color: var(--text-muted);">Let your AI see your sky cam or local devices on your home network</div>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="ai-lan-enabled" onchange="patchAiConfig({ lan_bridge_enabled: this.checked }, 'ai-cam-save-msg')">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                        <div style="display: flex; gap: 0.45rem; align-items: center;">
+                            <input type="text" id="ai-cam-url" placeholder="http://192.168.1.80/snap.jpeg" oninput="g_isAiBridgeEditing = true;" style="flex: 1; min-width: 0; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.38rem 0.55rem; border-radius: 6px;">
+                            <button type="button" onclick="patchAiConfig({ default_camera_url: document.getElementById('ai-cam-url').value.trim() }, 'ai-cam-save-msg')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 600; white-space: nowrap;">Save</button>
+                        </div>
+                        <div id="ai-cam-save-msg" style="font-size: 0.71rem; color: var(--text-muted); margin-top: 0.35rem; min-height: 1rem;"></div>
                     </div>
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
-                        <button type="button" onclick="triggerAiQuickAction('forecast')" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.35); font-weight: 600;">🌤️ AI Forecast</button>
-                        <button type="button" onclick="triggerAiQuickAction('radar')" class="btn-sm-ctrl" style="color: #bb86fc; border-color: rgba(187,134,252,0.35); font-weight: 600;">🌧️ Rain Radar</button>
-                        <button type="button" onclick="triggerAiQuickAction('camera')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.35); font-weight: 600;">📷 Show Camera</button>
-                        <button type="button" onclick="testAiBuzzer()" class="btn-sm-ctrl" style="color: #ffc107; border-color: rgba(255,193,7,0.35); font-weight: 600;">🔔 Chime Buzzer</button>
-                        <button type="button" onclick="clearAiScreenOverlay()" class="btn-sm-ctrl" style="color: #fff; border-color: rgba(255,255,255,0.22); font-weight: 600;">🧹 Clear Screen</button>
+                    <!-- Developer API key (/pair) -->
+                    <div style="padding: 0.9rem 1rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.65rem;">
+                        <div>
+                            <div style="font-weight: 700; font-size: 0.88rem; color: #bb86fc;">Desktop, CLI, Dot &amp; Remote OpenClaw (API Key)</div>
+                            <div style="font-size: 0.74rem; color: var(--text-muted);">Need a key and ready-made JSON snippets for Claude Desktop, Cursor, Claude Code, Dot, or a remote OpenClaw server? Generate a 6-digit code above, then claim it on the pairing page.</div>
+                        </div>
+                        <a id="ai-cb-pair-link" href="https://esp.weatherxm.com/pair" target="_blank" rel="noopener noreferrer" style="display: inline-flex; align-items: center; gap: 0.3rem; background: rgba(187,134,252,0.18); border: 1px solid rgba(187,134,252,0.45); color: #e9d5ff; font-weight: 700; font-size: 0.77rem; padding: 0.46rem 0.9rem; border-radius: 8px; text-decoration: none; white-space: nowrap;">Open esp.weatherxm.com/pair &nearr;</a>
+                    </div>
+
+                    <!-- Custom Bridge URL + Skill Docs + LAN Diagnostics -->
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0.9rem;">
+                        <div style="padding: 0.85rem 1rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; display: flex; flex-direction: column; gap: 0.55rem;">
+                            <div style="font-weight: 700; font-size: 0.84rem; color: #fff;">Custom Cloud Bridge &amp; Docs</div>
+                            <div style="display: flex; gap: 0.45rem; align-items: center;">
+                                <input type="text" id="ai-cb-url" placeholder="wss://esp.weatherxm.com/ws/device" oninput="g_isAiBridgeEditing = true;" style="flex: 1; min-width: 0; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.74rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                <button type="button" onclick="patchAiConfig({ cloud_bridge_url: document.getElementById('ai-cb-url').value.trim() }, 'ai-url-save-msg')" class="btn-sm-ctrl" style="color: #bb86fc; border-color: rgba(187,134,252,0.4); font-weight: 600;">Save</button>
+                            </div>
+                            <div id="ai-url-save-msg" style="font-size: 0.71rem; color: var(--text-muted); min-height: 0.9rem;"></div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+                                <a href="/SKILL.md?download=1" download="SKILL.md" class="btn-sm-ctrl" style="text-decoration: none; color: var(--active-nav-fg); border-color: var(--primary); font-weight: 600;">Download SKILL.md</a>
+                                <a href="/llms.txt" target="_blank" rel="noopener" class="btn-sm-ctrl" style="text-decoration: none; color: var(--text-color); font-weight: 600;">Open /llms.txt &nearr;</a>
+                            </div>
+                        </div>
+
+                        <div style="padding: 0.85rem 1rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
+                            <div style="font-weight: 700; font-size: 0.84rem; color: #fff; margin-bottom: 0.45rem;">LAN &amp; Camera Diagnostics</div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.5rem;">
+                                <button type="button" onclick="runLanDiscoverTest()" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.4); font-weight: 600;">Discover LAN</button>
+                                <button type="button" onclick="testCameraSnapshotOnLcd()" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 600;">Test Camera on LCD</button>
+                            </div>
+                            <pre id="ai-lan-discover-output" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.55rem 0.65rem; font-size: 0.7rem; font-family: monospace; color: var(--text-muted); white-space: pre-wrap; max-height: 110px; overflow-y: auto; margin: 0;">Run "Discover LAN" to scan devices on your local subnet.</pre>
+                        </div>
+                    </div>
+                </div>
+            </details>
+
+            <!-- Section 3: Testbench (Part 1: live AI loop, Part 2: hardware display & buzzer examples) -->
+            <div id="tb-panel" class="section-panel" style="margin-bottom: 1.5rem; padding: 1.35rem 1.5rem;">
+                <div style="margin-bottom: 1rem;">
+                    <h2 style="font-size: 1.15rem; margin: 0 0 0.2rem 0; border-bottom: none; padding-bottom: 0;">Testbench</h2>
+                    <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0;">Test the full loop: your AI reads this station and answers on the WG1200 screen.</p>
+                </div>
+
+                <!-- Part 1: Test Live AI Integration -->
+                <div id="tb-ai-card" style="padding: 1rem 1.1rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 1rem;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+                        <div style="font-weight: 700; font-size: 0.95rem; color: var(--text-color);">Test Live AI Integration</div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
+                            <span id="tb-ai-conn-pill" class="tb-pill">&#9675; No AI connected</span>
+                            <span id="tb-ai-cam-pill" class="tb-pill">Sky Cam: Off (weather data only)</span>
+                        </div>
+                    </div>
+                    <div id="tb-ai-chips" role="group" aria-label="Quick prompts" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.6rem;">
+                        <button type="button" class="tb-ex-chip active" data-prompt="nowcast" onclick="tbAiSelectPrompt('nowcast')">Nowcast + Sky Cam</button>
+                        <button type="button" class="tb-ex-chip" data-prompt="wind" onclick="tbAiSelectPrompt('wind')">Wind &amp; Gust Check</button>
+                        <button type="button" class="tb-ex-chip" data-prompt="ask" onclick="tbAiSelectPrompt('ask')">Interactive Question</button>
+                    </div>
+                    <label for="tb-ai-prompt" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Prompt (editable)</label>
+                    <div style="display: flex; gap: 0.45rem; align-items: flex-start;">
+                        <textarea id="tb-ai-prompt" rows="4" maxlength="900" spellcheck="false" style="flex: 1; min-width: 0; box-sizing: border-box; resize: vertical; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-family: inherit; font-size: 0.8rem; line-height: 1.45; padding: 0.5rem 0.6rem; border-radius: 8px;"></textarea>
+                        <button type="button" id="tb-ai-reset-btn" onclick="tbAiResetPrompt()" class="btn-sm-ctrl" title="Restore the selected prompt's default text" style="font-weight: 600; white-space: nowrap; flex: 0 0 auto;">Reset</button>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.7rem;">
+                        <button type="button" id="tb-ai-primary-btn" onclick="tbAiPrimaryAction()" disabled title="OpenClaw LAN is offline" style="background: rgba(0, 210, 255, 0.18); border: 1px solid rgba(0, 210, 255, 0.45); color: #00d2ff; font-family: inherit; font-weight: 700; font-size: 0.8rem; padding: 0.45rem 1rem; border-radius: 8px; cursor: pointer; white-space: nowrap;">Send test to OpenClaw (LAN)</button>
+                        <button type="button" id="tb-ai-copy-btn" onclick="tbAiCopyPrompt()" class="btn-sm-ctrl" style="font-weight: 600; white-space: nowrap;">Copy test prompt for Cloud assistants</button>
+                        <span id="tb-ai-status" role="status" aria-live="polite" style="font-size: 0.76rem; color: var(--text-muted); min-height: 1rem; flex: 1 1 240px; min-width: 0;"></span>
+                    </div>
+                    <p style="color: var(--text-muted); font-size: 0.72rem; margin: 0.6rem 0 0 0;">Cloud assistants can't be pushed to. Paste this in Claude, Grok or Muse &mdash; its row above will update to 'Last used just now'.</p>
+                </div>
+
+                <!-- Part 2: Hardware Display & Buzzer Examples (collapsed by default) -->
+                <details id="tb-hw-details" class="wxm-disclosure" ontoggle="renderLcdPreview()" style="margin-block-end: 0; border: 1px solid var(--card-border); border-radius: 12px; background: rgba(255,255,255,0.02);">
+                <summary class="wxm-disclosure-summary" style="flex-wrap: wrap; padding: 0.85rem 1.1rem; font-size: 0.95rem;">
+                    <span>Hardware Display &amp; Buzzer Examples</span>
+                    <span style="font-size: 0.76rem; font-weight: 500; color: var(--text-muted);">Test the 480&times;480 screen &amp; buzzer directly &mdash; no AI needed</span>
+                </summary>
+                <div style="padding: 0.25rem 1.1rem 1.1rem 1.1rem;">
+                <div style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1rem;">
+                    <div style="flex: 1 1 320px; min-width: 0;">
+                        <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0;">Pick an example to populate the fields below and preview how it renders on the 480&times;480 screen. Nothing is sent until you press Send.</p>
+                    </div>
+                    <div id="tb-examples" role="group" aria-label="Testbench examples" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;">
+                        <span style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Examples:</span>
+                        <button type="button" class="tb-ex-chip" data-ex="forecast" onclick="loadTestbenchExample('forecast')">AI Forecast</button>
+                        <button type="button" class="tb-ex-chip active" data-ex="gust" onclick="loadTestbenchExample('gust')">Gust Alert</button>
+                        <button type="button" class="tb-ex-chip" data-ex="ask" onclick="loadTestbenchExample('ask')">Touch Question</button>
+                        <button type="button" class="tb-ex-chip" data-ex="chime" onclick="loadTestbenchExample('chime')">Chime Buzzer</button>
+                        <button type="button" class="tb-ex-chip" data-ex="clear" onclick="loadTestbenchExample('clear')">Clear Screen</button>
                     </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(240px, 0.85fr); gap: 1.15rem; align-items: start;">
                     <div style="display: flex; flex-direction: column; gap: 0.9rem;">
                         <!-- Card Composer -->
-                        <div style="padding: 0.9rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;" oninput="updateTestbenchPreview('card')">
+                        <div style="padding: 0.9rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;" oninput="tbLiveSync('card', true)" onchange="tbLiveSync('card', true)" onfocusin="tbLiveSync('card', false)">
                             <div style="font-weight: 700; font-size: 0.85rem; color: #00d2ff; margin-bottom: 0.55rem;">1. Push Alert / Info Card (<code style="font-size: 0.74rem;">POST /api/v1/display/card</code>)</div>
-                            <div style="display: grid; grid-template-columns: 1.3fr 0.7fr 0.7fr 0.6fr; gap: 0.45rem; margin-bottom: 0.5rem;">
+                            <div style="display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.65fr) minmax(0, 1.25fr) minmax(0, 0.5fr); gap: 0.45rem; margin-bottom: 0.5rem;">
                                 <div>
                                     <label for="tb-card-title" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Title</label>
                                     <input type="text" id="tb-card-title" value="Gust Alert" maxlength="60" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.32rem 0.5rem; border-radius: 6px;">
                                 </div>
                                 <div>
                                     <label for="tb-card-level" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Severity</label>
-                                    <select id="tb-card-level" onchange="updateTestbenchPreview('card')" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.32rem 0.4rem; border-radius: 6px;">
+                                    <select id="tb-card-level" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.32rem 0.4rem; border-radius: 6px;">
                                         <option value="info">info</option>
                                         <option value="success">success</option>
                                         <option value="warning" selected>warning</option>
@@ -3441,14 +4155,19 @@ static const char g_dashboard_html[] = R"html(
                                 </div>
                                 <div>
                                     <label for="tb-card-beep" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Buzzer</label>
-                                    <select id="tb-card-beep" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.32rem 0.4rem; border-radius: 6px;">
+                                    <div style="display: flex; gap: 0.3rem; align-items: stretch;">
+                                    <select id="tb-card-beep" style="flex: 1; min-width: 0; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.32rem 0.4rem; border-radius: 6px;">
                                         <option value="none">none</option>
-                                        <option value="chime" selected>chime</option>
+                                        <option value="tick">tick</option>
+                                        <option value="chirp">chirp</option>
                                         <option value="beep">beep</option>
+                                        <option value="chime">chime</option>
                                         <option value="double">double</option>
-                                        <option value="alert">alert</option>
-                                        <option value="siren">siren</option>
+                                        <option value="alert" selected>alert</option>
+                                        <option value="alarm">alarm</option>
                                     </select>
+                                    <button type="button" id="tb-test-sound-btn" onclick="testAiBuzzer()" class="btn-sm-ctrl" title="Instant audio test: plays the selected buzzer pattern on the WG1200 now. Does not change the screen." style="color: #ffc107; border-color: rgba(255,193,7,0.35); font-weight: 600; white-space: nowrap; flex: 0 0 auto;">&#9654; Test Sound</button>
+                                    </div>
                                 </div>
                                 <div>
                                     <label for="tb-card-ttl" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">TTL (s)</label>
@@ -3456,132 +4175,73 @@ static const char g_dashboard_html[] = R"html(
                                 </div>
                             </div>
                             <div style="display: flex; gap: 0.5rem; align-items: center;">
-                                <input type="text" id="tb-card-body" value="Wind gusts rising on rooftop sensor. Patio umbrella check advised." maxlength="220" style="flex: 1; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.36rem 0.55rem; border-radius: 6px;">
+                                <input type="text" id="tb-card-body" value="Wind gusts rising at outdoor station. Patio umbrella check advised." maxlength="220" style="flex: 1; min-width: 0; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.36rem 0.55rem; border-radius: 6px;">
                                 <button type="button" onclick="sendTestbenchCard()" style="background: rgba(0, 210, 255, 0.18); border: 1px solid rgba(0, 210, 255, 0.45); color: #00d2ff; font-weight: 700; font-size: 0.76rem; padding: 0.38rem 0.85rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Send to LCD</button>
                             </div>
                         </div>
 
                         <!-- 2-Way Touch Question Tester -->
-                        <div style="padding: 0.9rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;" oninput="updateTestbenchPreview('ask')">
+                        <div style="padding: 0.9rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;" oninput="tbLiveSync('ask', true)" onfocusin="tbLiveSync('ask', false)">
                             <div style="font-weight: 700; font-size: 0.85rem; color: #00f5a0; margin-bottom: 0.55rem;">2. Ask 2-Way Touch Question (<code style="font-size: 0.74rem;">POST /api/v1/display/ask</code>)</div>
                             <div style="display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 0.45rem; align-items: end;">
                                 <div>
                                     <label for="tb-ask-prompt" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Question on WG1200 Touchscreen</label>
-                                    <input type="text" id="tb-ask-prompt" value="Retract patio awning now?" maxlength="120" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                    <input type="text" id="tb-ask-prompt" value="Sky cam shows dark clouds. Close the patio awning?" maxlength="120" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
                                 </div>
                                 <div>
                                     <label for="tb-ask-options" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Touch Buttons (comma-separated, 2–4)</label>
-                                    <input type="text" id="tb-ask-options" value="Retract, Wait 30m, Ignore" maxlength="90" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                    <input type="text" id="tb-ask-options" value="Close Now, Wait 30m, Ignore" maxlength="90" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
                                 </div>
                                 <button type="button" id="tb-ask-btn" onclick="sendTestbenchAsk()" style="background: rgba(0, 245, 160, 0.18); border: 1px solid rgba(0, 245, 160, 0.45); color: #00f5a0; font-weight: 700; font-size: 0.76rem; padding: 0.38rem 0.85rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Ask &amp; Wait (20s)</button>
                             </div>
                         </div>
 
                         <div id="tb-status-msg" style="font-size: 0.76rem; font-family: monospace; color: var(--text-muted); background: rgba(0,0,0,0.28); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem 0.75rem;">
-                            Ready — compose a card or interactive touch question to test on the 480&times;480 display.
+                            Ready — pick an example or edit the fields. Nothing is sent to your WG1200 until you press Send to LCD or Ask &amp; Wait.
                         </div>
                     </div>
 
-                    <!-- Live 1:1 Miniature 480x480 LCD Preview -->
-                    <div style="display: flex; flex-direction: column; align-items: center; gap: 0.4rem;">
-                        <div class="lcd-preview-frame" id="tb-lcd-preview">
-                            <div>
-                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.45rem;">
-                                    <span id="tb-preview-badge" style="font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.12rem 0.42rem; border-radius: 4px; background: rgba(255, 193, 7, 0.2); color: #ffc107;">WARNING</span>
-                                    <span style="font-size: 0.62rem; color: var(--text-muted); font-family: monospace;">480&times;480 IPS</span>
-                                </div>
-                                <div id="tb-preview-title" style="font-size: 0.95rem; font-weight: 800; color: #fff; margin-bottom: 0.35rem; line-height: 1.25;">Gust Alert</div>
-                                <div id="tb-preview-body" style="font-size: 0.74rem; color: #cbd5e1; line-height: 1.4;">Wind gusts rising on rooftop sensor. Patio umbrella check advised.</div>
-                            </div>
-                            <div>
-                                <div id="tb-preview-buttons" style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.45rem;"></div>
-                                <div id="tb-preview-footer" style="font-size: 0.62rem; color: var(--text-muted); border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.3rem; display: flex; justify-content: space-between;">
-                                    <span>WG1200 AI Overlay</span>
-                                    <span>Tap to dismiss</span>
-                                </div>
+                    <!-- Live 1:1 scale model of the 480x480 LCD (laid out in real LCD pixels, scaled to fit) -->
+                    <div style="display: flex; flex-direction: column; align-items: center; gap: 0.45rem; min-width: 0;">
+                        <div class="lcd-preview-frame lcd-true" id="tb-lcd-preview">
+                            <div class="lcd-stage-wrap" id="tb-lcd-wrap">
+                                <div class="lcd-stage" id="tb-lcd-stage"></div>
                             </div>
                         </div>
-                        <span style="font-size: 0.68rem; color: var(--text-muted);">Live 1:1 Screen Layout Preview</span>
+                        <div id="tb-preview-footer" style="font-size: 0.7rem; color: var(--text-muted); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; text-align: center; min-height: 1.2rem;"></div>
+                        <div id="tb-chime-indicator" style="display: none; font-size: 0.72rem; font-weight: 600; color: #ffc107; padding: 0.2rem 0.55rem; border: 1px solid rgba(255,193,7,0.4); border-radius: 6px;">&#128276; Chime (audio only &mdash; screen unchanged)</div>
+                        <button type="button" id="tb-clear-lcd-btn" onclick="clearAiScreenOverlay()" class="btn-sm-ctrl" title="Removes any AI card or question from the WG1200 screen and returns to the weather home." style="font-weight: 600;">Clear LCD</button>
+                        <span style="font-size: 0.68rem; color: var(--text-muted);">480&times;480 screen layout preview</span>
                     </div>
                 </div>
+                </div>
+                </details>
             </div>
         </div>
 
         <!-- System Settings View -->
         <div id="page-system" class="page-content" style="display: none;">
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; align-items: start;">
-                <div class="section-panel" style="margin: 0; padding: 1.5rem;">
-                    <h2 style="font-size: 1.2rem; margin-bottom: 0.5rem; border-bottom: none; padding-bottom: 0;">Network &amp; Cloud Services</h2>
-                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Configure Wi-Fi connectivity, WeatherXM cloud publishing, and storage/developer shortcuts.</p>
-                    <!-- Wi-Fi Control -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.75rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">Wi-Fi Radio</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);">Enable/Disable local network transceiver</div>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="wifi-toggle-btn" checked onchange="toggleWifiRadio(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
+            <!-- Row 1: Display Units + Firmware -->
+            <div class="ux-grid2">
+                <div class="section-panel ux-card">
+                    <div class="ux-card-h">
+                        <h2>Display &amp; Measurement Units</h2>
+                        <span class="ux-pill ok">Web &amp; LCD Sync</span>
                     </div>
-
-                    <!-- MQTT Control (WeatherXM Cloud) -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.75rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">WeatherXM Cloud</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);" id="mqtt-toggle-desc">Enable/Disable the upload of weather data to WeatherXM cloud infrastructure</div>
-                        </div>
-                        <label class="switch" id="mqtt-switch-label">
-                            <input type="checkbox" id="mqtt-toggle-btn" onchange="toggleMqttBtn(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-
-
-                    <div style="margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-wrap: wrap; gap: 0.55rem;">
-                        <button type="button" onclick="switchTab('history')" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.35); font-weight: 600; padding: 0.38rem 0.75rem;">💾 Manage SD Card Logs &rarr;</button>
-                        <button type="button" onclick="switchTab('docs')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.35); font-weight: 600; padding: 0.38rem 0.75rem;">📖 Open HTTP API Docs &rarr;</button>
-                    </div>
-                </div>
-
-                <!-- Wi-Fi OTA Firmware Update Card & Security -->
-                <div class="section-panel" style="margin: 0; padding: 1.5rem;">
-                    <h2 style="font-size: 1.2rem; margin-bottom: 0.35rem; border-bottom: none; padding-bottom: 0;">Wi-Fi OTA Firmware Update</h2>
-                    <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.75rem;">Upload a firmware binary file (`.bin`) to upgrade the gateway.</p>
-                    <div class="upload-area" id="drop-zone" style="padding: 0.6rem 0.85rem; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
-                        <div style="text-align: left;">
-                            <div style="font-weight: 600; font-size: 0.82rem;">Drag &amp; Drop binary here</div>
-                            <div style="font-size: 0.7rem; color: var(--text-muted);">or click to browse (.bin)</div>
-                        </div>
-                        <input type="file" id="ota-file" accept=".bin">
-                        <button class="upload-btn" style="font-size: 0.72rem; padding: 0.3rem 0.75rem; border-radius: 6px; white-space: nowrap; pointer-events: none;">Select BIN</button>
-                    </div>
-                    <div class="progress-bar-container" id="progress-container" style="margin-top: 0.5rem;">
-                        <div class="progress-bar" id="progress-fill"></div>
-                    </div>
-                    <div id="ota-status" style="font-size: 0.72rem; margin-top: 0.25rem;">Ready</div>
-
-                    <!-- Display Units (Synchronized with LCD Screen) -->
-                    <div style="margin-top: 1.05rem; padding-top: 0.9rem; border-top: 1px solid rgba(255,255,255,0.08);">
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem;">
-                            <h3 style="font-size: 0.95rem; margin: 0; display: flex; align-items: center; gap: 0.45rem;">
-                                Display Units
-                                <span class="badge-slot" style="background: rgba(0, 210, 255, 0.14); color: #00d2ff; font-size: 0.62rem; padding: 0.12rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase; margin-bottom: 0;">Web &amp; LCD Sync</span>
-                            </h3>
-                            <span id="unit-sync-status" style="font-size: 0.7rem; color: var(--text-muted);">Synced with LCD</span>
-                        </div>
-                        <p style="color: var(--text-muted); font-size: 0.74rem; margin-top: 0; margin-bottom: 0.65rem;">Changes apply immediately to both the Web UI (cards &amp; charts) and the gateway LCD screen.</p>
-                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-temp-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Temperature</label>
-                                <select id="unit-temp-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                    <p class="ux-cap">Changes apply immediately to this Web Console (cards &amp; charts) and the gateway touchscreen. <span id="unit-sync-status" style="font-size: 0.7rem; color: var(--text-muted);">Synced with LCD</span></p>
+                    <div class="ux-units">
+                        <div class="ux-unit">
+                            <div class="ux-unit-l">Temperature</div>
+                            <div class="useg" role="group" aria-label="Temperature unit" data-sel="unit-temp-select"><button type="button" data-v="0" onclick="wxmUnitPick('unit-temp-select', '0')">°C</button><button type="button" data-v="1" onclick="wxmUnitPick('unit-temp-select', '1')">°F</button></div>
+                            <select hidden aria-hidden="true" tabindex="-1" id="unit-temp-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="0">°C (Celsius)</option>
                                     <option value="1">°F (Fahrenheit)</option>
                                 </select>
-                            </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-wind-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Wind Speed</label>
-                                <select id="unit-wind-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                        </div>
+                        <div class="ux-unit">
+                            <div class="ux-unit-l">Wind Speed</div>
+                            <div class="useg" role="group" aria-label="Wind Speed unit" data-sel="unit-wind-select"><button type="button" data-v="0" onclick="wxmUnitPick('unit-wind-select', '0')">m/s</button><button type="button" data-v="1" onclick="wxmUnitPick('unit-wind-select', '1')">km/h</button><button type="button" data-v="2" onclick="wxmUnitPick('unit-wind-select', '2')">mph</button><button type="button" data-v="3" onclick="wxmUnitPick('unit-wind-select', '3')">ft/s</button><button type="button" data-v="4" onclick="wxmUnitPick('unit-wind-select', '4')">bft</button><button type="button" data-v="5" onclick="wxmUnitPick('unit-wind-select', '5')">kn</button></div>
+                            <select hidden aria-hidden="true" tabindex="-1" id="unit-wind-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="0">m/s</option>
                                     <option value="1">km/h</option>
                                     <option value="2">mph</option>
@@ -3589,60 +4249,146 @@ static const char g_dashboard_html[] = R"html(
                                     <option value="4">bft</option>
                                     <option value="5">kn</option>
                                 </select>
-                            </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-precip-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Precipitation</label>
-                                <select id="unit-precip-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                        </div>
+                        <div class="ux-unit">
+                            <div class="ux-unit-l">Precipitation</div>
+                            <div class="useg" role="group" aria-label="Precipitation unit" data-sel="unit-precip-select"><button type="button" data-v="0" onclick="wxmUnitPick('unit-precip-select', '0')">mm</button><button type="button" data-v="1" onclick="wxmUnitPick('unit-precip-select', '1')">in</button></div>
+                            <select hidden aria-hidden="true" tabindex="-1" id="unit-precip-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="0">mm</option>
                                     <option value="1">in</option>
                                 </select>
-                            </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-press-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Pressure</label>
-                                <select id="unit-press-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                        </div>
+                        <div class="ux-unit">
+                            <div class="ux-unit-l">Pressure</div>
+                            <div class="useg" role="group" aria-label="Pressure unit" data-sel="unit-press-select"><button type="button" data-v="0" onclick="wxmUnitPick('unit-press-select', '0')">hPa</button><button type="button" data-v="1" onclick="wxmUnitPick('unit-press-select', '1')">mmHg</button><button type="button" data-v="2" onclick="wxmUnitPick('unit-press-select', '2')">inHg</button></div>
+                            <select hidden aria-hidden="true" tabindex="-1" id="unit-press-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
                                     <option value="0">hPa</option>
                                     <option value="1">mmHg</option>
                                     <option value="2">inHg</option>
                                 </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Local API Security (Disabled / Coming Soon) -->
-                    <div style="margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.06); opacity: 0.5;">
-                        <h3 style="font-size: 0.9rem; margin-top: 0; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.4rem;">
-                            Local API Security
-                            <span class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.62rem; padding: 0.1rem 0.35rem; border-radius: 4px; font-weight: 700; text-transform: uppercase; margin-bottom: 0;">Coming Soon</span>
-                        </h3>
-                        <p style="color: var(--text-muted); font-size: 0.72rem; margin-bottom: 0.6rem;">Configure access control for local endpoints and Web Console.</p>
-                        
-                        <!-- Toggle -->
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.45rem 0.65rem; background: rgba(255,255,255,0.01); border: 1px solid rgba(255,255,255,0.03); border-radius: 8px; margin-bottom: 0.5rem; opacity: 0.5;">
-                            <div>
-                                <div style="font-weight: 600; font-size: 0.8rem; color: rgba(255,255,255,0.7);">Local HTTP API Password</div>
-                                <div style="font-size: 0.68rem; color: var(--text-muted);">Require credentials to authenticate requests</div>
-                            </div>
-                            <label class="switch" style="cursor: not-allowed; margin-left: auto;">
-                                <input type="checkbox" id="local-auth-toggle-btn" disabled style="cursor: not-allowed;">
-                                <span class="slider round" style="background-color: rgba(255,255,255,0.1);"></span>
-                            </label>
-                        </div>
-                        
-                        <!-- Password Input -->
-                        <div style="opacity: 0.5;">
-                            <label style="display: block; font-size: 0.72rem; font-weight: 600; color: rgba(255,255,255,0.7); margin-bottom: 0.25rem;">Define Password</label>
-                            <div style="position: relative; display: flex; align-items: center; width: 100%;">
-                                <input type="password" id="api-passwd-input" value="mypassword123" disabled style="background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; color: rgba(255,255,255,0.4); padding: 0.35rem 2.2rem 0.35rem 0.65rem; font-size: 0.75rem; width: 100%; box-sizing: border-box; cursor: not-allowed;">
-                                <button type="button" disabled style="position: absolute; right: 0.65rem; background: none; border: none; padding: 0; color: rgba(255,255,255,0.3); cursor: not-allowed; display: flex; align-items: center; justify-content: center; width: auto;" onclick="togglePasswordVisibility()">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" class="bi bi-eye" viewBox="0 0 16 16" style="pointer-events: none;">
-                                        <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/>
-                                        <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/>
-                                    </svg>
-                                </button>
-                            </div>
                         </div>
                     </div>
                 </div>
+
+                <div class="section-panel ux-card">
+                    <div class="ux-card-h">
+                        <h2>Firmware &amp; OTA Updates</h2>
+                        <span class="ux-pill info" id="sys-fw-pill">-</span>
+                    </div>
+                    <p class="ux-cap">Upload a signed firmware binary (<code>.bin</code>) to upgrade the gateway over Wi-Fi.</p>
+                    <div class="upload-area ux-drop" id="drop-zone">
+                        <div style="font-weight: 700; font-size: 0.9rem;">Drop signed <code>.bin</code> firmware here or click to upload</div>
+                        <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.25rem;">Wi-Fi, station pairing and AI connections are preserved across updates.</div>
+                        <input type="file" id="ota-file" accept=".bin">
+                    </div>
+                    <div class="progress-bar-container" id="progress-container" style="margin-top: 0.5rem;">
+                        <div class="progress-bar" id="progress-fill"></div>
+                    </div>
+                    <div id="ota-status" style="font-size: 0.72rem; margin-top: 0.25rem;">Ready</div>
+                </div>
+            </div>
+
+            <!-- Row 2: Network & Cloud + Local Storage -->
+            <div class="ux-grid2">
+                <div class="section-panel ux-card">
+                    <div class="ux-card-h">
+                        <h2>Network &amp; WeatherXM Cloud</h2>
+                        <span class="ux-pill" id="sys-net-pill">-</span>
+                    </div>
+                    <p class="ux-cap">Local Wi-Fi connectivity and WeatherXM cloud publishing.</p>
+                    <div class="ux-row"><span>Wi-Fi Network</span><b id="sys-wifi-info">-</b></div>
+                    <div class="ux-row"><span>Local Address</span><b id="sys-addr-info">-</b></div>
+                    <div class="ux-row"><span>WeatherXM MQTT</span><b id="sys-mqtt-info">-</b></div>
+                    <div class="ux-row">
+                        <div>
+                            <div style="font-weight: 600; color: var(--text-color);">Wi-Fi Radio</div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">Enable/Disable local network transceiver</div>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="wifi-toggle-btn" checked onchange="toggleWifiRadio(this.checked)">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div class="ux-row">
+                        <div>
+                            <div style="font-weight: 600; color: var(--text-color);">WeatherXM Cloud</div>
+                            <div style="font-size: 0.75rem; color: var(--text-muted);" id="mqtt-toggle-desc">Enable/Disable the upload of weather data to WeatherXM cloud infrastructure</div>
+                        </div>
+                        <label class="switch" id="mqtt-switch-label">
+                            <input type="checkbox" id="mqtt-toggle-btn" onchange="toggleMqttBtn(this.checked)">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div>
+                        <button type="button" onclick="switchTab('docs')" class="ux-btn">HTTP API Docs &rarr;</button>
+                    </div>
+                </div>
+
+                <!-- Local Storage: SD Card Management + CSV export (moved from History) -->
+                <div id="sd-card-panel" class="section-panel" style="display: none; margin: 0; padding: 1rem 1.15rem; min-width: 0;">
+                <div class="ux-card-h" style="margin-bottom: 0.3rem;"><h2>Local Storage &amp; CSV Export</h2><span class="ux-pill" id="sd-state-pill">-</span></div>
+                <p class="ux-cap" style="margin-bottom: 0.7rem;">Insert a FAT32 microSD card to store long-term CSV weather logs locally. The built-in RAM buffer always keeps the last 24 hours.</p>
+                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem;">
+                    <button type="button" class="ux-btn" onclick="wxmDownloadHistoryCsv()" style="color: var(--accent-green-fg); border-color: rgba(30, 142, 90, 0.45);">Download 24h CSV</button>
+                    <button type="button" class="ux-btn" onclick="switchTab('history')">History &amp; Trends &rarr;</button>
+                </div>
+                
+                <div id="sd-management-card" style="background: var(--card-alt-bg); border: 1px solid var(--card-border); border-radius: 12px; overflow: hidden;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem; padding: 0.8rem 1rem;">
+                        <div>
+                            <span style="font-weight: 600; font-size: 0.9rem;">FAT filesystem:</span>
+                            <span id="sd-status-val" style="font-weight: 700; color: var(--text-muted); margin-left: 0.4rem;">Checking...</span>
+                            <span id="sd-refresh-note" style="display: block; color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem;">Physical card and mount state are checked together.</span>
+                        </div>
+                        <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+                            <button id="sd-refresh-btn" class="upload-btn" onclick="updateSdCardInfo()" style="background: var(--surface-hover); color: var(--text-color); border: 1px solid var(--card-border); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; margin-top: 0; cursor: pointer;">Refresh</button>
+                            <button id="sd-eject-btn" class="upload-btn" onclick="ejectSdCard()" style="background: rgba(220, 154, 14, 0.16); color: var(--accent-warn); border: 1px solid rgba(220, 154, 14, 0.45); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; margin-top: 0; cursor: pointer;">Eject SD Card</button>
+                            <button id="sd-mount-btn" class="upload-btn" onclick="mountSdCard()" style="display: none; background: rgba(30, 142, 90, 0.16); color: var(--accent-green-fg); border: 1px solid rgba(30, 142, 90, 0.45); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; margin-top: 0; cursor: pointer;">Mount SD Card</button>
+                            <button id="sd-test-btn" class="upload-btn" onclick="testSdCard()" style="background: var(--primary); color: #FFFFFF; font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; margin-top: 0;">Test SD Card (W/R)</button>
+                            <button class="upload-btn" onclick="formatSdCard()" style="background: var(--accent-red); color: #FFFFFF; font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; margin-top: 0;">Format SD Card</button>
+                        </div>
+                    </div>
+
+                    <div id="sd-logger-panel" style="border-top: 1px solid var(--card-border); padding: 0.7rem 1rem; font-size: 0.82rem;">
+                        <div style="display: flex; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap;">
+                            <div><strong>Writer task:</strong> <span id="sd-logger-health" style="font-weight: 700; color: var(--text-muted);">Checking...</span></div>
+                            <div id="sd-logger-counts" style="color: var(--text-muted);">Weather: -- | Metadata: -- | Retries: -- | Queue: --</div>
+                        </div>
+                        <div id="sd-logger-last-success" style="margin-top: 0.35rem; color: var(--text-muted);">Last successful write: --</div>
+                        <div id="sd-logger-error" style="display: none; margin-top: 0.55rem; color: #ff416c; background: rgba(255,65,108,0.08); border: 1px solid rgba(255,65,108,0.2); padding: 0.5rem 0.65rem; border-radius: 8px;"></div>
+                    </div>
+
+                    <div id="sd-diag-panel" style="border-top: 1px solid var(--card-border); padding: 0.7rem 1rem; font-size: 0.82rem; display: none;">
+                        <div style="font-weight: 600; margin-bottom: 0.5rem;">Card and partition diagnostics</div>
+                        <div id="sd-diag-content" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.55rem; color: var(--text-muted);">
+                            <!-- Dynamic hardware properties -->
+                        </div>
+                        <div id="sd-diag-partitions" style="margin-top: 0.6rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.5rem;">
+                            <!-- Partition tables -->
+                        </div>
+                    </div>
+
+                    <div style="border-top: 1px solid var(--card-border); padding: 0.7rem 1rem 1rem;">
+                        <div style="font-weight: 600; font-size: 0.82rem; margin-bottom: 0.45rem;">Files on card</div>
+                        <div style="max-height: 300px; overflow-y: auto; background: rgba(0,0,0,0.25); border-radius: 9px; border: 1px solid var(--card-border); padding: 0.4rem;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">
+                                <thead>
+                                    <tr style="border-bottom: 1px solid var(--card-border); text-align: left; color: var(--text-muted);">
+                                        <th style="padding: 0.5rem;">File Name</th>
+                                        <th style="padding: 0.5rem;">File Size</th>
+                                        <th style="padding: 0.5rem; text-align: right;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sd-file-tbody">
+                                    <tr>
+                                        <td colspan="3" style="text-align: center; color: var(--text-muted); padding: 1.2rem;">Checking card contents...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
             </div>
         </div>
 
@@ -4201,15 +4947,16 @@ static const char g_dashboard_html[] = R"html(
 
         <!-- History View -->
         <div id="page-history" class="page-content" style="display: none;">
-            <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.5rem; margin-bottom: 1.5rem; backdrop-filter: var(--glass-blur);">
+            <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); box-shadow: var(--card-shadow); border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem;">
                 <div style="display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.1rem;">
                     <div>
-                        <h2 style="margin-top: 0; margin-bottom: 0.35rem; background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-size: 1.4rem;">Historical Weather Trends</h2>
+                        <h2 style="margin-top: 0; margin-bottom: 0.35rem; color: var(--text-color); font-size: 1.35rem; font-weight: 800; letter-spacing: -0.015em;">Historical Weather Trends</h2>
                         <p style="color: var(--text-muted); font-size: 0.83rem; margin: 0;">Aggregated 5-min weather history of the last 24 hours · Synchronized crosshair &amp; zoom across all charts.</p>
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                        <span style="font-size: 0.72rem; color: var(--text-muted); background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 0.28rem 0.6rem; border-radius: 999px;">Drag to zoom · Double-click to reset</span>
-                        <button type="button" onclick="resetHistoryZoom()" style="background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.28); color: var(--primary); font-size: 0.73rem; font-weight: 600; padding: 0.28rem 0.65rem; border-radius: 8px; cursor: pointer;">Reset Zoom</button>
+                        <span style="font-size: 0.72rem; color: var(--text-muted); background: var(--card-alt-bg); border: 1px solid var(--card-border); padding: 0.28rem 0.6rem; border-radius: 999px;">Drag to zoom · Double-click to reset</span>
+                        <button type="button" onclick="wxmDownloadHistoryCsv()" style="background: transparent; border: 1px solid rgba(30, 142, 90, 0.45); color: var(--accent-green-fg); font-size: 0.73rem; font-weight: 600; padding: 0.28rem 0.65rem; border-radius: 8px; cursor: pointer;">Download CSV</button>
+                        <button type="button" onclick="resetHistoryZoom()" style="background: var(--active-nav-bg); border: 1px solid var(--primary); color: var(--active-nav-fg); font-size: 0.73rem; font-weight: 600; padding: 0.28rem 0.65rem; border-radius: 8px; cursor: pointer;">Reset Zoom</button>
                     </div>
                 </div>
                 <div id="history-container" style="width: 100%; display: flex; flex-direction: column; gap: 1.5rem;">
@@ -4218,71 +4965,10 @@ static const char g_dashboard_html[] = R"html(
                     </div>
                 </div>
             </div>
+        </div>
 
-            <!-- SD Card Management (Full-Width Panel) -->
-            <div id="sd-card-panel" class="section-panel" style="display: none; margin-top: 1.5rem; margin-bottom: 1.5rem; padding: 1.5rem;">
-                <h2 style="font-size: 1.2rem; margin-bottom: 0.5rem; border-bottom: none; padding-bottom: 0;">SD Card Management</h2>
-                <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Manage daily historical logs stored on the external microSD card.</p>
-                
-                <div id="sd-management-card" style="background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; overflow: hidden;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem; padding: 0.8rem 1rem;">
-                        <div>
-                            <span style="font-weight: 600; font-size: 0.9rem;">FAT filesystem:</span>
-                            <span id="sd-status-val" style="font-weight: 700; color: var(--text-muted); margin-left: 0.4rem;">Checking...</span>
-                            <span id="sd-refresh-note" style="display: block; color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem;">Physical card and mount state are checked together.</span>
-                        </div>
-                        <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
-                            <button id="sd-refresh-btn" class="upload-btn" onclick="updateSdCardInfo()" style="background: rgba(255,255,255,0.05); color: #fff; border: 1px solid var(--card-border); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; cursor: pointer;">Refresh</button>
-                            <button id="sd-eject-btn" class="upload-btn" onclick="ejectSdCard()" style="background: rgba(255, 177, 0, 0.16); color: #ffb100; border: 1px solid rgba(255, 177, 0, 0.45); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; cursor: pointer;">Eject SD Card</button>
-                            <button id="sd-mount-btn" class="upload-btn" onclick="mountSdCard()" style="display: none; background: rgba(0, 245, 160, 0.16); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.45); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px; cursor: pointer;">Mount SD Card</button>
-                            <button id="sd-test-btn" class="upload-btn" onclick="testSdCard()" style="background: linear-gradient(135deg, #00b4db, #0083b0); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px;">Test SD Card (W/R)</button>
-                            <button class="upload-btn" onclick="formatSdCard()" style="background: linear-gradient(135deg, #ff416c, #ff4b2b); font-size: 0.75rem; padding: 0.4rem 1rem; border-radius: 8px;">Format SD Card</button>
-                        </div>
-                    </div>
-
-                    <div id="sd-logger-panel" style="border-top: 1px solid var(--card-border); padding: 0.7rem 1rem; font-size: 0.82rem;">
-                        <div style="display: flex; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap;">
-                            <div><strong>Writer task:</strong> <span id="sd-logger-health" style="font-weight: 700; color: var(--text-muted);">Checking...</span></div>
-                            <div id="sd-logger-counts" style="color: var(--text-muted);">Weather: -- | Metadata: -- | Retries: -- | Queue: --</div>
-                        </div>
-                        <div id="sd-logger-last-success" style="margin-top: 0.35rem; color: var(--text-muted);">Last successful write: --</div>
-                        <div id="sd-logger-error" style="display: none; margin-top: 0.55rem; color: #ff416c; background: rgba(255,65,108,0.08); border: 1px solid rgba(255,65,108,0.2); padding: 0.5rem 0.65rem; border-radius: 8px;"></div>
-                    </div>
-
-                    <div id="sd-diag-panel" style="border-top: 1px solid var(--card-border); padding: 0.7rem 1rem; font-size: 0.82rem; display: none;">
-                        <div style="font-weight: 600; margin-bottom: 0.5rem;">Card and partition diagnostics</div>
-                        <div id="sd-diag-content" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.55rem; color: var(--text-muted);">
-                            <!-- Dynamic hardware properties -->
-                        </div>
-                        <div id="sd-diag-partitions" style="margin-top: 0.6rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.5rem;">
-                            <!-- Partition tables -->
-                        </div>
-                    </div>
-
-                    <div style="border-top: 1px solid var(--card-border); padding: 0.7rem 1rem 1rem;">
-                        <div style="font-weight: 600; font-size: 0.82rem; margin-bottom: 0.45rem;">Files on card</div>
-                        <div style="max-height: 300px; overflow-y: auto; background: rgba(0,0,0,0.25); border-radius: 9px; border: 1px solid var(--card-border); padding: 0.4rem;">
-                            <table style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">
-                                <thead>
-                                    <tr style="border-bottom: 1px solid var(--card-border); text-align: left; color: var(--text-muted);">
-                                        <th style="padding: 0.5rem;">File Name</th>
-                                        <th style="padding: 0.5rem;">File Size</th>
-                                        <th style="padding: 0.5rem; text-align: right;">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="sd-file-tbody">
-                                    <tr>
-                                        <td colspan="3" style="text-align: center; color: var(--text-muted); padding: 1.2rem;">Checking card contents...</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- SD Format Modal Overlay -->
-            <div id="sd-format-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center;">
+        <!-- SD Format Modal Overlay -->
+        <div id="sd-format-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center;">
                 <div style="background: #181926; border: 1px solid var(--card-border); border-radius: 16px; padding: 2rem; max-width: 440px; width: 90%; text-align: center; box-shadow: 0 15px 40px rgba(0,0,0,0.6);">
                     <div id="sd-format-spinner" style="margin-bottom: 1.2rem;">
                         <div style="display: inline-block; width: 50px; height: 50px; border: 4px solid rgba(255,255,255,0.1); border-radius: 50%; border-top-color: #ff416c; animation: spin 1s linear infinite;"></div>
@@ -4299,7 +4985,6 @@ static const char g_dashboard_html[] = R"html(
                     <div id="sd-format-modal-status" style="display: none; font-size: 0.85rem; font-weight: 600; padding: 0.6rem 1rem; border-radius: 8px; margin-top: 0.5rem;"></div>
                 </div>
             </div>
-        </div>
 
         <!-- AI & Home Assistant Integration Modal -->
         <div id="ai-prompt-modal" onclick="if(event.target === this) closeAiPromptModal();" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center; padding: 1rem;">
@@ -4555,14 +5240,352 @@ static const char g_dashboard_html[] = R"html(
             }
         }
 
+        // WeatherXM Branding v1.2 — 1:1 Weather Variable Color Coding (Cards & uPlot Charts)
+        function getWxChartPalette() {
+            const isLight = document.documentElement.dataset.theme === 'light';
+            return isLight ? {
+                axis: "#4B5668",
+                grid: "rgba(19, 44, 81, 0.08)",
+                temp: "#CE4034",
+                tempFill: "rgba(206, 64, 52, 0.09)",
+                feels: "#C97E18",
+                hum: "#1E8E5A",
+                wind: "#2284C9",
+                windFill: "rgba(34, 132, 201, 0.09)",
+                gust: "#C78E06",
+                dir: "#7B5AD1",
+                dirPointFill: "rgba(123, 90, 209, 0.28)",
+                dirPointStroke: "rgba(123, 90, 209, 0.55)",
+                dirRibbonBg: "rgba(123, 90, 209, 0.07)",
+                dirRibbonBorder: "rgba(123, 90, 209, 0.24)",
+                dirRibbonLabel: "rgba(123, 90, 209, 0.85)",
+                dirArrowRgb: "123, 90, 209",
+                dirCardinalHi: "#4C1D95",
+                dirCardinalLo: "#6D28D9",
+                press: "#7B5AD1",
+                solar: "#D47114",
+                solarFill: "rgba(212, 113, 20, 0.10)",
+                dew: "#2761B7",
+                precipRate: "#2F74DC",
+                precipCml: "#2284C9",
+                precipCmlFill: "rgba(34, 132, 201, 0.10)",
+                wetTime: "#4B5668"
+            } : {
+                axis: "#9AA5B5",
+                grid: "rgba(154, 165, 181, 0.09)",
+                temp: "#E05246",
+                tempFill: "rgba(224, 82, 70, 0.09)",
+                feels: "#E59A38",
+                hum: "#29A875",
+                wind: "#38A3E8",
+                windFill: "rgba(56, 163, 232, 0.09)",
+                gust: "#EAB308",
+                dir: "#B088F9",
+                dirPointFill: "rgba(176, 136, 249, 0.30)",
+                dirPointStroke: "rgba(176, 136, 249, 0.50)",
+                dirRibbonBg: "rgba(176, 136, 249, 0.08)",
+                dirRibbonBorder: "rgba(176, 136, 249, 0.25)",
+                dirRibbonLabel: "rgba(196, 165, 255, 0.78)",
+                dirArrowRgb: "196, 165, 255",
+                dirCardinalHi: "#F3E8FF",
+                dirCardinalLo: "#C4A5FF",
+                press: "#9B7BEA",
+                solar: "#F08C2E",
+                solarFill: "rgba(240, 140, 46, 0.10)",
+                dew: "#52B8F2",
+                precipRate: "#317AE8",
+                precipCml: "#52B8F2",
+                precipCmlFill: "rgba(82, 184, 242, 0.09)",
+                wetTime: "#9AA5B5"
+            };
+        }
+
+        function updateThemeToggleButtons() {
+            const isLight = document.documentElement.dataset.theme === 'light';
+            const sunSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>';
+            const moonSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+            const desktopBtn = document.getElementById('theme-toggle-btn');
+            if (desktopBtn) {
+                desktopBtn.innerHTML = isLight
+                    ? `${moonSvg}<span>Dark</span>`
+                    : `${sunSvg}<span>Light</span>`;
+                desktopBtn.title = isLight ? 'Switch to Midnight Dark theme' : 'Switch to Paper Light theme';
+            }
+            const mobileBtn = document.getElementById('mobile-theme-toggle-btn');
+            if (mobileBtn) {
+                mobileBtn.innerHTML = isLight ? moonSvg : sunSvg;
+                mobileBtn.title = isLight ? 'Switch to Midnight Dark theme' : 'Switch to Paper Light theme';
+            }
+        }
+
+        function applyConsoleTheme(theme, skipRerender) {
+            const resolved = (theme === 'light') ? 'light' : 'dark';
+            document.documentElement.dataset.theme = resolved;
+            try { localStorage.setItem('wxm_theme', resolved); } catch (e) {}
+            updateThemeToggleButtons();
+            if (!skipRerender) {
+                if (typeof renderLiveChartData === 'function' && (window.g_lastLiveTrendsData || uplotInstance)) {
+                    renderLiveChartData(window.g_lastLiveTrendsData || null, true);
+                }
+                const histPage = document.getElementById('page-history');
+                if (typeof renderHistoryChartsData === 'function' && window.g_lastHistoryData && histPage && histPage.style.display === 'block') {
+                    renderHistoryChartsData(window.g_lastHistoryData);
+                }
+            }
+        }
+
+        function toggleConsoleTheme() {
+            const next = (document.documentElement.dataset.theme === 'light') ? 'dark' : 'light';
+            applyConsoleTheme(next, false);
+        }
+
+        updateThemeToggleButtons();
+
+        // ---- UX v2 glue: health strip, weather hero, station hero, system rows ----
+        function wxmSet(id, txt) {
+            const e = document.getElementById(id);
+            if (e) e.textContent = txt;
+            return e;
+        }
+        function wxmCls(id, base, st) {
+            const e = document.getElementById(id);
+            if (e) e.className = st ? (base + ' ' + st) : base;
+            return e;
+        }
+        function wxmAge(s) {
+            if (!Number.isFinite(s) || s < 0) return '-';
+            if (s < 60) return Math.round(s) + 's ago';
+            if (s < 3600) return Math.floor(s / 60) + ' min ago';
+            return Math.floor(s / 3600) + ' h ago';
+        }
+        function wxmAiRoster(a) {
+            a = a || window.g_aiBridgeData || {};
+            const s = a.status || {}, c = a.config || {};
+            const cloud = (typeof aiSortedCloudClients === 'function') ? aiSortedCloudClients(a) : [];
+            const ocListed = !!(c.openclaw_enabled || s.openclaw_connected || a.openclaw_connected);
+            const ocLive = !!(s.openclaw_connected || a.openclaw_connected);
+            const cb = !!s.cloud_bridge_connected;
+            const total = cloud.length + (ocListed ? 1 : 0);
+            const live = (ocLive ? 1 : 0) + (cb ? cloud.length : 0);
+            const offline = Math.max(0, total - live);
+            return { total, live, offline, cloud, ocListed, ocLive, cb };
+        }
+        function wxmSyncAi() {
+            const a = window.g_aiBridgeData;
+            if (!a) return;
+            const r = wxmAiRoster(a);
+            let txt = 'Not set up';
+            if (r.total > 0) {
+                const base = r.total === 1 ? '1 assistant' : (r.total + ' assistants');
+                txt = r.offline > 0 ? (base + ' · ' + r.offline + ' offline') : base;
+            }
+            wxmSet('hs-ai', txt);
+            wxmCls('hs-ai-dot', 'hs-d', r.total === 0 ? '' : (r.offline > 0 ? 'warn' : 'ok'));
+        }
+        function wxmUnitSegSync() {
+            document.querySelectorAll('.useg[data-sel]').forEach(g => {
+                const sel = document.getElementById(g.dataset.sel);
+                if (!sel) return;
+                g.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.v === sel.value));
+            });
+        }
+        function wxmUnitPick(selId, v) {
+            const sel = document.getElementById(selId);
+            if (!sel) return;
+            sel.value = v;
+            wxmUnitSegSync();
+            if (typeof setDisplayUnits === 'function') setDisplayUnits();
+        }
+        function wxmOpenScan() {
+            const d = document.getElementById('scan-radio-panel');
+            if (!d) return;
+            d.open = true;
+            if (d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        function wxmRebootStation() {
+            const snap = window.g_gatewayStatusSnap || {};
+            const pending = !!snap.ws1300_reboot_pending;
+            if (!pending && !confirm('Reboot the outdoor station?\n\nThe reboot is delivered on the station\'s next check-in.')) return;
+            if (typeof setRemoteReboot === 'function') setRemoteReboot(!pending);
+        }
+        function wxmDownloadHistoryCsv() {
+            const go = (d) => {
+                if (!d || !Array.isArray(d.time) || d.time.length === 0) {
+                    alert('No history has been buffered yet. Try again after the first 5-minute interval.');
+                    return;
+                }
+                const cols = [['temp', 'temp_c'], ['hum', 'humidity_pct'], ['wind', 'wind_ms'], ['gust', 'wind_gust_ms'],
+                    ['wind_dir', 'wind_dir_deg'], ['press', 'pressure_hpa'], ['solar', 'solar_wm2'],
+                    ['precip', 'precip_rate_mmh'], ['precip_accum', 'precip_accum_mm']].filter(c => Array.isArray(d[c[0]]));
+                const rows = ['time_utc,epoch_s,' + cols.map(c => c[1]).join(',')];
+                for (let i = 0; i < d.time.length; i++) {
+                    rows.push(new Date(d.time[i] * 1000).toISOString() + ',' + d.time[i] + ',' + cols.map(c => {
+                        const v = d[c[0]][i];
+                        return (v == null || Number.isNaN(v)) ? '' : v;
+                    }).join(','));
+                }
+                const url = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/csv' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'wg1200_history_24h.csv';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            };
+            if (window.g_lastHistoryData) go(window.g_lastHistoryData);
+            else fetch('/history').then(r => r.json()).then(d => { window.g_lastHistoryData = d; go(d); })
+                .catch(() => alert('Could not load history from the gateway.'));
+        }
+        function wxmSyncUx(data) {
+            if (!data) return;
+            const paired = !!data.is_paired;
+            const wifiOk = data.wifi_status === 'CONNECTED';
+            const cloudOk = data.mqtt_status === 'CONNECTED';
+            const linkOk = !!data.active_link;
+            const model = data.station_type ? ('WS' + data.station_type) : 'Station';
+            const rs = (Array.isArray(data.recent_stations) ? data.recent_stations : []).find(s => s && s.id === data.paired_id) || null;
+            const w = data.weather || {};
+
+            // System Health Strip
+            const pct = Number.isFinite(data.packet_reception) ? Math.max(0, Math.min(100, data.packet_reception)) : null;
+            const lowRx = paired && linkOk && pct != null && pct < 40;
+            const cloudMismatch = paired && !!data.cloud_ws_valid && data.cloud_ws_match === false && ((data.cloud_ws_id >>> 0) !== (data.paired_id >>> 0));
+            const pairedHex = paired ? stationHex(data.paired_id) : '-';
+
+            wxmSet('hs-wifi', wifiOk ? (Number.isFinite(data.wifi_rssi) ? data.wifi_rssi + ' dBm' : 'Connected') : 'Offline');
+            wxmCls('hs-wifi-dot', 'hs-d', wifiOk ? 'ok' : 'bad');
+            wxmSet('hs-cloud', data.mqtt_disabled ? 'Disabled' : cloudOk ? 'Synced' : 'Offline');
+            wxmCls('hs-cloud-dot', 'hs-d', data.mqtt_disabled ? 'warn' : cloudOk ? 'ok' : 'bad');
+            const hsStationEl = wxmSet('hs-station', paired
+                ? (model + ' · ' + pairedHex + (rs && Number.isFinite(rs.rssi) ? ' (' + rs.rssi + ' dBm)' : '') + (linkOk ? '' : ' · waiting'))
+                : (data.scan_active ? 'Scanning…' : 'Unpaired'));
+            if (hsStationEl) hsStationEl.title = paired ? (model + ' ' + pairedHex + ' (Decimal: ' + (data.paired_id >>> 0) + ')') : '';
+            wxmCls('hs-station-dot', 'hs-d', paired ? ((linkOk && !lowRx && !cloudMismatch) ? 'ok' : 'warn') : 'warn');
+            wxmSyncAi();
+            const allOk = wifiOk && cloudOk && linkOk && !lowRx && !cloudMismatch;
+            let hsAllText = 'All Systems Healthy';
+            let hsAllState = 'ok';
+            if (!wifiOk) {
+                hsAllText = 'No Wi-Fi';
+                hsAllState = 'bad';
+            } else if (!cloudOk) {
+                hsAllText = data.mqtt_disabled ? 'Cloud Upload Off' : 'No Cloud Link';
+                hsAllState = data.mqtt_disabled ? 'warn' : 'bad';
+            } else if (!linkOk) {
+                hsAllText = 'No Station Link';
+                hsAllState = 'warn';
+            } else if (cloudMismatch && lowRx) {
+                hsAllText = 'Station Mismatch · Low RF';
+                hsAllState = 'warn';
+            } else if (cloudMismatch) {
+                hsAllText = 'Cloud / Local Mismatch';
+                hsAllState = 'warn';
+            } else if (lowRx) {
+                hsAllText = 'Low RF Reception (' + pct + '%)';
+                hsAllState = 'warn';
+            }
+            wxmSet('hs-all', hsAllText);
+            wxmCls('hs-all', 'ux-pill hs-all', hsAllState);
+
+            // Weather hero extras
+            wxmSet('wx-hero-age', 'Live Weather' + (rs && Number.isFinite(rs.age_sec) ? ' · ' + wxmAge(rs.age_sec) : ''));
+            wxmSet('wx-hero-badge', linkOk ? 'Live RF ✓' : paired ? 'Waiting for packets' : 'No station');
+            wxmCls('wx-hero-badge', 'ux-pill', linkOk ? 'ok' : 'warn');
+            let dew = '-';
+            if (w.has_weather && Number.isFinite(w.temp) && Number.isFinite(w.humidity) && typeof calcDewPointC === 'function') {
+                const isF = String(w.unit_temp || 'C').indexOf('F') >= 0;
+                const dC = calcDewPointC(isF ? (w.temp - 32) * 5 / 9 : w.temp, w.humidity);
+                if (dC != null && Number.isFinite(dC)) dew = (isF ? dC * 9 / 5 + 32 : dC).toFixed(1) + ' °' + (isF ? 'F' : 'C');
+            }
+            wxmSet('w-dew', dew);
+            const hasBatt = w.has_weather && Number.isFinite(w.battery_mv) && w.battery_mv > 0;
+            const battTxt = hasBatt ? (w.battery_low ? 'Low' : 'Good') : '-';
+            const battEl = wxmSet('w-battery', battTxt);
+            if (battEl) battEl.style.color = hasBatt ? (w.battery_low ? 'var(--accent-warn)' : 'var(--accent-green-fg)') : '';
+            if (w.has_weather && !(w.pressure > 0)) wxmSet('w-pressure', '-');
+            wxmSet('w-battery-sub', hasBatt ? (w.battery_mv / 1000).toFixed(2) + ' V' : 'No battery report yet');
+
+            // Outdoor Station hero
+            wxmSet('st-hero-title', paired ? ('Outdoor Station ' + model) : 'No Outdoor Station Paired');
+            const stHeroIdEl = wxmSet('st-hero-id', pairedHex);
+            if (stHeroIdEl) stHeroIdEl.title = paired ? ('Decimal ID: ' + (data.paired_id >>> 0)) : '';
+            wxmSet('st-hero-link', paired ? (linkOk ? 'Paired & Live' : 'Paired · Waiting') : (data.scan_active ? 'Scanning' : 'Unpaired'));
+            wxmCls('st-hero-link', 'ux-pill', paired && linkOk ? 'ok' : 'warn');
+            const ownSrc = document.getElementById('ownership-val');
+            const ownEl = document.getElementById('st-hero-own');
+            if (ownEl) {
+                const st = data.ownership_status;
+                ownEl.style.display = paired ? 'inline-flex' : 'none';
+                ownEl.textContent = st === 'confirmed' ? 'Ownership Verified ✓' : ('Ownership: ' + ((ownSrc && ownSrc.textContent) || st || '-'));
+                ownEl.className = 'ux-pill ' + (st === 'confirmed' ? 'info' : st === 'failed' ? 'warn' : '');
+                if (ownSrc) ownEl.title = (document.getElementById('ownership-sub') || {}).textContent || '';
+            }
+            let sig = '-';
+            if (rs && Number.isFinite(rs.rssi)) {
+                sig = rs.rssi + ' dBm (' + (rs.rssi >= -90 ? 'Strong' : rs.rssi >= -110 ? 'Good' : 'Weak') + ')';
+                if (Number.isFinite(rs.snr)) sig += ' · SNR ' + rs.snr + ' dB';
+            }
+            wxmSet('st-hero-signal', sig);
+            const last = rs ? wxmAge(rs.age_sec) : '-';
+            wxmSet('st-hero-last', last);
+            const regions = { 868: 'EU868', 915: 'US915', 923: 'AS923', 916: 'AU915', 865: 'IN865' };
+            wxmSet('st-hero-region', regions[data.freq_region] || (data.freq_region ? String(data.freq_region) : '-'));
+            const hb = wxmSet('st-hero-batt', hasBatt ? battTxt + ' (' + (w.battery_mv / 1000).toFixed(2) + ' V)' : '-');
+            if (hb) hb.style.color = hasBatt ? (w.battery_low ? 'var(--accent-warn)' : 'var(--accent-green-fg)') : '';
+            const rb = document.getElementById('st-hero-reboot');
+            if (rb) {
+                const can = paired && data.station_type === 1300;
+                rb.disabled = !can;
+                rb.textContent = data.ws1300_reboot_pending ? 'Cancel Reboot (armed)' : 'Reboot Station';
+                rb.title = can ? 'Arm a remote reboot, delivered on the station\'s next check-in' : 'Remote reboot is available for paired WS1300 stations';
+            }
+
+            // RF Health
+            wxmSet('st-rf-pct', paired && pct != null ? pct + '%' : '-');
+            wxmCls('st-rf-pct', 'ux-pill', !paired || pct == null ? '' : pct >= 80 ? 'ok' : pct >= 40 ? 'warn' : 'bad');
+            const bar = document.getElementById('st-rf-bar');
+            if (bar) {
+                bar.style.width = (paired && pct != null ? pct : 0) + '%';
+                bar.style.background = pct == null ? '' : pct >= 80 ? 'var(--accent-green-fg)' : pct >= 40 ? 'var(--accent-warn)' : 'var(--accent-red)';
+            }
+            wxmSet('st-rf-last', rs ? (last + (sig !== '-' ? ' · ' + rs.rssi + ' dBm' : '')) : '-');
+            wxmSet('st-rf-freq', (data.listen_freq_hz > 0 ? (data.listen_freq_hz / 1000000).toFixed(3) + ' MHz' : 'Auto') + (data.listen_desc ? ' · ' + data.listen_desc : ''));
+            const scanPanel = document.getElementById('scan-radio-panel');
+            if (scanPanel && (!paired || data.scan_active) && !scanPanel.dataset.auto) {
+                scanPanel.open = true;
+                scanPanel.dataset.auto = '1';
+            }
+
+            // System & Display
+            if (data.fw_version) {
+                wxmSet('sys-fw-pill', 'v' + data.fw_version);
+                wxmSet('nav-fw-pill', 'v' + data.fw_version);
+            }
+            const realIp = data.wifi_ip || window.location.host || '';
+            wxmSet('sys-wifi-info', data.wifi_ssid ? (data.wifi_ssid + ' (' + data.wifi_rssi + ' dBm)') : 'Disconnected');
+            wxmSet('sys-addr-info', realIp ? ('http://' + realIp) : '-');
+            const mq = wxmSet('sys-mqtt-info', data.mqtt_disabled ? 'Disabled' : cloudOk ? 'Connected' : (data.mqtt_status || 'Offline'));
+            if (mq) mq.style.color = data.mqtt_disabled ? 'var(--accent-warn)' : cloudOk ? 'var(--accent-green-fg)' : 'var(--accent-red)';
+            wxmSet('sys-net-pill', wifiOk && cloudOk ? 'Online' : wifiOk ? 'LAN only' : 'Offline');
+            wxmCls('sys-net-pill', 'ux-pill', wifiOk && cloudOk ? 'ok' : wifiOk ? 'warn' : 'bad');
+            const sdPill = document.getElementById('sd-state-pill');
+            if (sdPill) {
+                const t = data.sd_mounted ? 'SD Mounted' : data.sd_ejected ? 'SD Ejected' : data.sd_unusable ? 'Format Required' : data.sd_present ? 'SD Not Mounted' : 'No SD Inserted';
+                sdPill.textContent = t;
+                sdPill.className = 'ux-pill ' + (data.sd_mounted ? 'ok' : data.sd_unusable ? 'bad' : 'warn');
+            }
+            wxmUnitSegSync();
+        }
+
         function switchTab(tabId) {
             if (tabId === 'settings') tabId = 'station';
             const pageTitles = {
-                dashboard: 'Dashboard',
-                history: 'History & SD Logs',
-                station: 'Station Settings',
-                ai: 'AI & Agents',
-                system: 'System Settings',
+                dashboard: 'Weather Dashboard',
+                history: 'History & Trends',
+                station: 'My Station',
+                ai: 'AI Assistants',
+                system: 'System & Display',
                 docs: 'API Docs'
             };
             const targetPage = document.getElementById('page-' + tabId);
@@ -4581,6 +5604,10 @@ static const char g_dashboard_html[] = R"html(
             const mobileBtn = document.getElementById('m-tab-' + tabId);
             if (mobileBtn) mobileBtn.setAttribute('aria-current', 'page');
 
+            const headerTitle = document.getElementById('header-page-title');
+            if (headerTitle && pageTitles[tabId]) {
+                headerTitle.textContent = pageTitles[tabId];
+            }
             const mobileLabel = document.getElementById('mobile-page-label');
             if (mobileLabel && pageTitles[tabId]) {
                 mobileLabel.textContent = pageTitles[tabId];
@@ -4590,14 +5617,15 @@ static const char g_dashboard_html[] = R"html(
                 updateLiveChart();
             } else if (tabId === 'history') {
                 initHistoryCharts();
-                if (!g_isScreenless) updateSdCardInfo();
+            } else if (tabId === 'system') {
+                updateSdCardInfo();
             } else if (tabId === 'station') {
                 const pktDisc = document.getElementById('lora-packets-disclosure');
                 if (pktDisc && pktDisc.open) updatePackets();
             } else if (tabId === 'ai') {
                 refreshAiBridgeConfig();
                 if (typeof refreshAiDynamicSnippets === 'function') refreshAiDynamicSnippets();
-                if (typeof updateTestbenchPreview === 'function') updateTestbenchPreview('card');
+                if (typeof renderLcdPreview === 'function') renderLcdPreview();
             }
         }
 
@@ -4611,7 +5639,6 @@ static const char g_dashboard_html[] = R"html(
         };
         var g_edition = 'wxm';
         var g_isUiLocked = false;
-        var g_isScreenless = null;
         var g_sniffMode = false;
         var g_scanEtaSec = 0;
         var g_scanEtaReceivedAt = 0;
@@ -4702,9 +5729,7 @@ static const char g_dashboard_html[] = R"html(
                     if (p2pToggleBtn && document.activeElement !== p2pToggleBtn) {
                         p2pToggleBtn.checked = (data.pair_mode !== 'off');
                     }
-                    if (data.tx_power_override !== undefined) {
-                        updateStationPowerUI(data.tx_power_override);
-                    }
+                    updateStationPowerUI(data.tx_power_override || 0, !!data.is_paired && data.station_type === 1300);
 
                     const rxTotalEl = document.getElementById('rx-total');
                     if (rxTotalEl && data.rx_packet_total !== undefined) {
@@ -4726,10 +5751,6 @@ static const char g_dashboard_html[] = R"html(
                         refreshAiBridgeConfig();
                     }
 
-                    const meshtasticRouterBtn = document.getElementById('meshtastic-router-btn');
-                    if (meshtasticRouterBtn) {
-                        meshtasticRouterBtn.checked = localStorage.getItem('meshtastic_router_enabled') === 'true';
-                    }
                     const staMeshCard = document.getElementById('sta-meshtastic-card');
                     const staMeshCurrentVal = document.getElementById('sta-mesh-current-val');
                     const staMeshTargetInterval = document.getElementById('sta-mesh-target-interval');
@@ -5093,8 +6114,8 @@ static const char g_dashboard_html[] = R"html(
                                 return `<div style="padding:0.6rem 0.85rem;border:1px solid ${isCurrentTarget ? (isLinkActive ? 'rgba(129,199,132,0.5)' : 'rgba(255,183,77,0.5)') : 'rgba(187,134,252,0.3)'};border-radius:8px;background:${isCurrentTarget ? (isLinkActive ? 'rgba(129,199,132,0.06)' : 'rgba(255,183,77,0.06)') : 'rgba(187,134,252,0.04)'};display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.6rem;min-height:44px;box-sizing:border-box;">
                                     <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
                                         ${statusBadge}
-                                        <span style="font-family:monospace;font-size:1.05rem;font-weight:700;color:#fff;letter-spacing:0.5px;">${idHex}</span>
-                                        <span style="font-size:0.75rem;color:var(--text-muted);font-weight:600;">WS${station.type}</span>
+                                        <span style="font-size:0.95rem;font-weight:700;color:var(--text-color);">WS${station.type}</span>
+                                        <span style="font-family:monospace;font-size:0.86rem;font-weight:600;color:var(--text-muted);letter-spacing:0.4px;" title="Decimal ID: ${id}">${idHex}</span>
                                         ${pkBadge}
                                         <span style="font-size:0.72rem;color:var(--text-muted);">${channel} · RSSI ${station.rssi} dBm${snrStr} · ${station.age_sec}s ago${knownAs ? ` · ${knownAs}` : ''}</span>
                                     </div>
@@ -5115,19 +6136,17 @@ static const char g_dashboard_html[] = R"html(
                             : 'Rx: N/A';
                     }
 
-                    const isScreenless = !!data.is_screenless;
-                    g_isScreenless = isScreenless;
                     const sdCardPanel = document.getElementById('sd-card-panel');
-                    if (sdCardPanel) sdCardPanel.style.display = isScreenless ? 'none' : 'block';
+                    if (sdCardPanel) sdCardPanel.style.display = 'block';
                     const sdBanner = document.getElementById('sd-unusable-banner');
                     if (sdBanner) {
-                        if (!isScreenless && data.sd_unusable) {
-                            const sdBannerText = document.getElementById('sd-unusable-banner-text');
-                            if (sdBannerText) {
+                        if (data.sd_unusable) {
+                            const sdBannerDesc = document.getElementById('sd-unusable-banner-desc');
+                            if (sdBannerDesc) {
                                 const capStr = data.sd_capacity_gb > 0 ? ` (${Number(data.sd_capacity_gb).toFixed(1)} GB)` : '';
                                 const fsStr = data.sd_fs_type ? ` [${data.sd_fs_type}]` : '';
                                 const reasonStr = data.sd_status_reason || 'Inserted microSD card does not contain a mountable FAT16/FAT32 filesystem.';
-                                sdBannerText.textContent = `microSD card${capStr}${fsStr} cannot be used: ${reasonStr} Open History -> SD Card and click "Format SD Card" to initialize it as FAT32. Gateway operation continues normally.`;
+                                sdBannerDesc.textContent = `microSD card${capStr}${fsStr} cannot be used: ${reasonStr} Open System & Display -> Local Storage and click "Format SD Card" to initialize it as FAT32. Gateway operation continues normally.`;
                             }
                             sdBanner.style.display = 'flex';
                         } else {
@@ -5136,7 +6155,7 @@ static const char g_dashboard_html[] = R"html(
                     }
                     const sdEjectedBanner = document.getElementById('sd-ejected-banner');
                     if (sdEjectedBanner) {
-                        if (!isScreenless && data.sd_ejected) {
+                        if (data.sd_ejected) {
                             const titleEl = document.getElementById('sd-ejected-banner-title');
                             const descEl = document.getElementById('sd-ejected-banner-desc');
                             if (titleEl) {
@@ -5191,77 +6210,17 @@ static const char g_dashboard_html[] = R"html(
                         window.g_unitsSignature = newSig;
                     }
 
-                    const pressureValEl = document.getElementById('pressure-val');
-                    if (pressureValEl) {
-                        if (data.pressure_hpa > 0) {
-                            const convP = typeof convertPressFromHpa === 'function' ? convertPressFromHpa(data.pressure_hpa) : data.pressure_hpa;
-                            const uPress = (window.g_units && window.g_units.press) ? window.g_units.press : 'hPa';
-                            const pDec = uPress === 'inHg' ? 2 : 1;
-                            pressureValEl.textContent = `${convP.toFixed(pDec)} ${uPress}`;
-                        } else {
-                            pressureValEl.textContent = '-';
-                        }
-                    }
-                    const baroSubEl = document.getElementById('baro-sensor-info');
-                    if (baroSubEl) {
-                        baroSubEl.textContent = isScreenless ? 'BMP390 (I2C on nRF52)' : 'BMP390 (I2C on ESP32)';
-                    }
-
-                    const unpairContainer = document.getElementById('unpair-action-container');
+                    const modelChanEl = document.getElementById('paired-model-chan');
                     if (isPaired) {
-                        const modelChanEl = document.getElementById('paired-model-chan');
                         if (modelChanEl) {
                             modelChanEl.textContent = `${data.listen_desc} · ${(data.listen_freq_hz / 1000000).toFixed(3)} MHz`;
                             modelChanEl.style.display = 'block';
                         }
-                        if (unpairContainer) unpairContainer.style.display = 'flex';
                     } else {
-                        const modelChanEl = document.getElementById('paired-model-chan');
                         if (modelChanEl) {
                             modelChanEl.style.display = 'none';
                             modelChanEl.textContent = '';
                         }
-                        if (unpairContainer) unpairContainer.style.display = 'none';
-                    }
-
-                    // WS1300 remote command controls (reboot / TX power / TX interval)
-                    // only make sense while paired to a WS1300
-                    const ws1300CmdContainer = document.getElementById('ws1300-cmd-container');
-                    if (ws1300CmdContainer) {
-                        ws1300CmdContainer.style.display = (isPaired && data.station_type === 1300 && !isReceiveOnly) ? 'flex' : 'none';
-                    }
-                    const txPowerSel = document.getElementById('tx-power-select');
-                    if (txPowerSel && txPowerSel.options.length <= 1) {
-                        for (let p = 22; p >= 1; p--) {
-                            const el = document.createElement('option');
-                            el.value = p;
-                            el.textContent = `${p} dBm`;
-                            txPowerSel.appendChild(el);
-                        }
-                    }
-                    if (txPowerSel && document.activeElement !== txPowerSel) {
-                        txPowerSel.value = String(data.tx_power_override || 0);
-                    }
-                    const txIntervalSel = document.getElementById('tx-interval-select');
-                    if (txIntervalSel && txIntervalSel.options.length <= 1) {
-                        for (let s = 20; s <= 240; s += 20) {
-                            const el = document.createElement('option');
-                            el.value = s;
-                            el.textContent = `${s}s`;
-                            txIntervalSel.appendChild(el);
-                        }
-                    }
-                    if (txIntervalSel && document.activeElement !== txIntervalSel) {
-                        txIntervalSel.value = String(data.tx_interval_override || 0);
-                    }
-                    const rebootToggle = document.getElementById('remote-reboot-toggle');
-                    const rebootStatusEl = document.getElementById('remote-reboot-status');
-                    if (rebootToggle && document.activeElement !== rebootToggle) {
-                        rebootToggle.checked = !!data.ws1300_reboot_pending;
-                    }
-                    if (rebootStatusEl) {
-                        rebootStatusEl.textContent = data.ws1300_reboot_pending
-                            ? 'armed - awaiting station check-in' : '';
                     }
 
                     const reqGpsBtn = document.getElementById('btn-req-gps');
@@ -5313,9 +6272,9 @@ static const char g_dashboard_html[] = R"html(
                                 : '-';
                             document.getElementById('w-wind-gust').textContent = formatValue(w.wind_gust, wDec, w.unit_wind);
                             document.getElementById('w-precip-rate').textContent = formatValue(w.precip_rate, 2, `${w.unit_precip}/h`);
-                            document.getElementById('w-precip-daily').textContent = Number.isFinite(w.precip_daily) ? `Daily: ${w.precip_daily.toFixed(2)} ${w.unit_precip}` : 'Daily: -';
+                            document.getElementById('w-precip-daily').textContent = Number.isFinite(w.precip_daily) ? `${w.precip_daily.toFixed(2)} ${w.unit_precip}` : '-';
                             document.getElementById('w-pressure').textContent = formatValue(w.pressure, pDec, w.unit_press);
-                            document.getElementById('w-uv').textContent = `UV Index: ${w.uv}`;
+                            document.getElementById('w-uv').textContent = `${w.uv} UV`;
                             document.getElementById('w-irradiance').textContent = formatValue(w.irradiance, 1, 'W/m²');
                         } else {
                             document.getElementById('w-temp').textContent = '-';
@@ -5325,45 +6284,38 @@ static const char g_dashboard_html[] = R"html(
                             document.getElementById('w-wind-dir').textContent = '-';
                             document.getElementById('w-wind-gust').textContent = '-';
                             document.getElementById('w-precip-rate').textContent = '-';
-                            document.getElementById('w-precip-daily').textContent = 'Daily: -';
+                            document.getElementById('w-precip-daily').textContent = '-';
                             if (w.pressure > 0) {
                                 document.getElementById('w-pressure').textContent = `${w.pressure.toFixed(pDec)} ${w.unit_press}`;
                             } else {
                                 document.getElementById('w-pressure').textContent = '-';
                             }
-                            document.getElementById('w-uv').textContent = 'UV Index: -';
+                            document.getElementById('w-uv').textContent = '-';
                             document.getElementById('w-irradiance').textContent = '-';
                         }
                     }
 
-                    if (data.fw_version) {
-                        document.getElementById('fw-version').textContent = 'v' + data.fw_version;
-                        const sideFw = document.getElementById('sidebar-fw-ver');
-                        if (sideFw) sideFw.textContent = 'v' + data.fw_version;
-                    }
-
                     // Sync sidebar & mobile drawer identity + station pill + unpaired callout
+                    const realIp = data.wifi_ip || window.location.host || '';
                     const sideDevEl = document.getElementById('sidebar-dev-name');
                     if (sideDevEl) sideDevEl.textContent = data.dev_name || 'WeatherXM WG1200';
                     const drawerDevEl = document.getElementById('drawer-dev-name');
                     if (drawerDevEl) drawerDevEl.textContent = data.dev_name || 'WeatherXM WG1200';
-                    const sideIpEl = document.getElementById('sidebar-ip-label');
-                    if (sideIpEl) sideIpEl.textContent = window.location.host || data.wifi_ip || 'LAN';
 
                     const stationPill = document.getElementById('nav-station-pill');
                     if (stationPill) {
                         if (isPaired) {
                             stationPill.textContent = data.active_link ? 'Online' : 'Waiting';
-                            stationPill.style.background = data.active_link ? 'rgba(0, 245, 160, 0.14)' : 'rgba(255, 193, 7, 0.16)';
-                            stationPill.style.color = data.active_link ? '#00f5a0' : '#ffc107';
+                            stationPill.style.background = data.active_link ? 'rgba(30, 142, 90, 0.16)' : 'rgba(220, 154, 14, 0.16)';
+                            stationPill.style.color = data.active_link ? 'var(--accent-green-fg)' : 'var(--accent-warn)';
                         } else if (data.scan_active) {
                             stationPill.textContent = 'Scan';
-                            stationPill.style.background = 'rgba(187, 134, 252, 0.18)';
-                            stationPill.style.color = '#bb86fc';
+                            stationPill.style.background = 'rgba(123, 90, 209, 0.18)';
+                            stationPill.style.color = 'var(--wx-press)';
                         } else {
                             stationPill.textContent = 'Unpaired';
-                            stationPill.style.background = 'rgba(255, 183, 77, 0.16)';
-                            stationPill.style.color = '#ffb74d';
+                            stationPill.style.background = 'rgba(220, 154, 14, 0.16)';
+                            stationPill.style.color = 'var(--accent-warn)';
                         }
                     }
 
@@ -5373,32 +6325,27 @@ static const char g_dashboard_html[] = R"html(
                     }
 
                     window.g_gatewayStatusSnap = data;
+                    try { wxmSyncUx(data); } catch (e) { console.warn('wxmSyncUx', e); }
                     if (typeof refreshAiDynamicSnippets === 'function') {
                         refreshAiDynamicSnippets();
                     }
 
-                    // Dynamically adapt dashboard headers and card titles depending on screenless vs screen model
-                    const headerH1 = document.querySelector('header h1');
-                    if (headerH1) {
-                        headerH1.textContent = data.dev_name || 'Unknown Device Name';
+                    // Format header subtitle: WeatherXM WG1200 - [D1|D2 ]<edition> - v<fw> - IP: <ip>
+                    const headerDesc = document.getElementById('header-model-desc');
+                    const editionLabel = (data.edition === 'open')
+                        ? (data.is_unlocked ? 'Open edition (unlocked)' : 'Open edition (locked)')
+                        : 'WXM edition';
+                    const stationPrefix = isPaired ? (isWs1001 ? 'D1 ' : (isWs1300 ? 'D2 ' : '')) : '';
+                    const identityPart = `WeatherXM WG1200 - ${stationPrefix}${editionLabel}`;
+                    const headerParts = [identityPart];
+                    if (data.fw_version) headerParts.push(`v${data.fw_version}`);
+                    if (realIp) headerParts.push(`IP: ${realIp}`);
+                    const fullHeaderSubtitle = headerParts.join(' - ');
+                    if (headerDesc) {
+                        headerDesc.textContent = fullHeaderSubtitle;
+                        headerDesc.title = fullHeaderSubtitle;
                     }
-                    const headerP = document.querySelector('header p');
-                    if (headerP) {
-                        const editionLabel = (data.edition === 'open') ? 'OPEN edition' : 'WXM edition';
-                        const gwName = isScreenless ? 'Solar Gateway' : 'Gateway';
-                        let baseHeader = `WeatherXM - ${editionLabel} - ${gwName}`;
-                        if (isPaired) {
-                            if (isWs1001) {
-                                baseHeader = `WeatherXM D1 - ${editionLabel} - ${gwName}`;
-                            } else if (isWs1300) {
-                                baseHeader = `WeatherXM D2 - ${editionLabel} - ${gwName}`;
-                            }
-                        }
-                        if (headerP.firstChild) {
-                            headerP.firstChild.textContent = `${baseHeader} `;
-                        }
-                        document.title = `${baseHeader} - Diagnostics`;
-                    }
+                    document.title = `${data.dev_name ? data.dev_name + ' · ' : ''}${identityPart}`;
 
                     const loraValEl = document.getElementById('lora-link-val');
                     if (loraValEl) {
@@ -5748,8 +6695,8 @@ static const char g_dashboard_html[] = R"html(
                                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
                                         <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
                                             <span style="font-size:0.72rem; font-weight:700; color:#81c784; text-transform:uppercase; letter-spacing:0.5px;">Active Station</span>
-                                            <span style="font-family:monospace; font-size:1.05rem; font-weight:700; color:#fff; letter-spacing:0.5px;">${activeId}</span>
-                                            ${activeModel ? `<span style="font-size:0.75rem; color:var(--text-muted); font-weight:600;">${activeModel}</span>` : ''}
+                                            ${activeModel ? `<span style="font-size:0.95rem; font-weight:700; color:var(--text-color);">${activeModel}</span>` : ''}
+                                            <span style="font-family:monospace; font-size:0.88rem; font-weight:600; color:var(--text-muted); letter-spacing:0.4px;" title="Decimal ID: ${activeIdNum}">${activeId}</span>
                                             <span style="font-size:0.68rem; padding:0.15rem 0.45rem; border-radius:4px; background:rgba(255,255,255,0.07); color:var(--text-muted); font-weight:600;">TARGET: ${targetSource}</span>
                                             ${syncBadge}
                                             ${activeNeedsRepair ? `<span style="font-size:0.66rem; font-weight:700; padding:0.15rem 0.45rem; border-radius:4px; background:rgba(255,183,77,0.16); color:#ffb74d; border:1px solid rgba(255,183,77,0.4);" title="Station credentials incomplete (missing PubKey or full SN) or ownership unconfirmed. Reboot the station or click REPAIR to capture its BOOT packet.">⚠ REPAIR RECOMMENDED</span>` : ''}
@@ -5765,8 +6712,8 @@ static const char g_dashboard_html[] = R"html(
                                             ${verifyBtn}` : ''}
                                         </div>
                                     </div>
-                                    <div style="font-size:0.7rem; color:var(--text-muted); display:flex; flex-wrap:wrap; gap:0.85rem; padding-top:0.25rem; border-top:1px solid rgba(255,255,255,0.06);">
-                                        <span>Channel: <strong style="color:#ddd;">${activeChanText}</strong></span>
+                                    <div style="font-size:0.7rem; color:var(--text-muted); display:flex; flex-wrap:wrap; gap:0.85rem; padding-top:0.25rem; border-top:1px solid var(--card-border);">
+                                        <span>Channel: <strong style="color:var(--text-color);">${activeChanText}</strong></span>
                                         <span>SN: ${fmtKnownSnHtml(data.station_type, true, activeSn, activeSnSynth, activeSlot)}</span>
                                         <span>PubKey: ${fmtKnownPkHtml(data.station_type, activeHasPk)}</span>
                                     </div>
@@ -5809,11 +6756,11 @@ static const char g_dashboard_html[] = R"html(
                                                 </div>
                                             </div>
                                             <div style="display:flex; align-items:baseline; gap:0.5rem;">
-                                                <span style="font-family:monospace; font-size:1.15rem; font-weight:700; color:#fff;">${fmtId(cloudPresent, data.cloud_ws_id)}</span>
-                                                <span style="font-size:0.75rem; color:var(--text-muted); font-weight:600;">${data.cloud_ws_type ? `WS${data.cloud_ws_type}` : 'WS1300'}</span>
+                                                <span style="font-size:1rem; font-weight:700; color:var(--text-color);">${data.cloud_ws_type ? `WS${data.cloud_ws_type}` : 'WS1300'}</span>
+                                                <span style="font-family:monospace; font-size:0.9rem; font-weight:600; color:var(--text-muted);" title="Decimal ID: ${data.cloud_ws_id >>> 0}">${fmtId(cloudPresent, data.cloud_ws_id)}</span>
                                             </div>
                                             <div style="font-size:0.7rem; color:var(--text-muted); margin-top:0.25rem; display:flex; flex-wrap:wrap; gap:0.65rem;">
-                                                <span>Channel: <strong style="color:#ddd;">${cloudChanText}</strong></span>
+                                                <span>Channel: <strong style="color:var(--text-color);">${cloudChanText}</strong></span>
                                                 <span>SN: ${fmtKnownSnHtml(data.cloud_ws_type, cloudPresent, data.cloud_ws_sn, cloudSnSynth, cloudSlot)}</span>
                                                 <span>PubKey: ${fmtKnownPkHtml(data.cloud_ws_type, cloudHasPk)}</span>
                                             </div>
@@ -5852,11 +6799,11 @@ static const char g_dashboard_html[] = R"html(
                                                 </div>
                                             </div>
                                             <div style="display:flex; align-items:baseline; gap:0.5rem;">
-                                                <span style="font-family:monospace; font-size:1.15rem; font-weight:700; color:#fff;">${fmtId(localPresent, data.local_ws_id)}</span>
-                                                <span style="font-size:0.75rem; color:var(--text-muted); font-weight:600;">${data.local_ws_type ? `WS${data.local_ws_type}` : 'WS1300'}</span>
+                                                <span style="font-size:1rem; font-weight:700; color:var(--text-color);">${data.local_ws_type ? `WS${data.local_ws_type}` : 'WS1300'}</span>
+                                                <span style="font-family:monospace; font-size:0.9rem; font-weight:600; color:var(--text-muted);" title="Decimal ID: ${data.local_ws_id >>> 0}">${fmtId(localPresent, data.local_ws_id)}</span>
                                             </div>
                                             <div style="font-size:0.7rem; color:var(--text-muted); margin-top:0.25rem; display:flex; flex-wrap:wrap; gap:0.65rem;">
-                                                <span>Channel: <strong style="color:#ddd;">${localChanText}</strong></span>
+                                                <span>Channel: <strong style="color:var(--text-color);">${localChanText}</strong></span>
                                                 <span>SN: ${fmtKnownSnHtml(data.local_ws_type, localPresent, data.local_ws_sn, localSnSynth, localSlot)}</span>
                                                 <span>PubKey: ${fmtKnownPkHtml(data.local_ws_type, localHasPk)}</span>
                                             </div>
@@ -6166,22 +7113,36 @@ static const char g_dashboard_html[] = R"html(
                     // Scope buttons (Any, WS1001, WS1300) are always enabled so user can set scan scope anytime.
                     const isScanMode = (pairState === 'auto') || (data.pair_mode === 'scan') || !!data.scan_active || !!data.scan_completed;
                     const isChannelSelectDisabled = isPaired || isAutoPairOn || isScanMode;
-                    const isRegionSelectDisabled = isPaired || isScanMode;
+                    const isPrimaryRegionDisabled = isScanMode || g_isUiLocked;
+                    const isMeshRegionDisabled = isPaired || isScanMode;
+                    const primaryRegionTip = isScanMode
+                        ? 'Region is locked while scanning.'
+                        : (isPaired
+                            ? 'Gateway LoRa frequency region (prompts before disconnecting paired station)'
+                            : 'Gateway LoRa frequency region');
+                    const meshRegionTip = isMeshRegionDisabled
+                        ? 'Change global radio region in Station Scan & Radio Setup'
+                        : 'Gateway LoRa frequency region';
 
-                    if (pairProfileSel) pairProfileSel.disabled = g_isUiLocked || !!data.scan_active;
                     if (scanProfileSel) scanProfileSel.disabled = g_isUiLocked || !!data.scan_active;
                     if (chSel) chSel.disabled = isChannelSelectDisabled;
-                    if (regSel) regSel.disabled = isRegionSelectDisabled;
+                    const primaryRegEl = document.getElementById('region-select');
+                    if (primaryRegEl) {
+                        primaryRegEl.disabled = isPrimaryRegionDisabled;
+                        primaryRegEl.title = primaryRegionTip;
+                    }
+                    ['meshtastic-gw-region', 'meshcore-gw-region'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) {
+                            el.disabled = isMeshRegionDisabled;
+                            el.title = meshRegionTip;
+                        }
+                    });
 
                     const divRegion = document.getElementById('ctrl-region');
                     if (divRegion) {
-                        if (isRegionSelectDisabled) divRegion.classList.add('disabled');
+                        if (isPrimaryRegionDisabled) divRegion.classList.add('disabled');
                         else divRegion.classList.remove('disabled');
-                    }
-
-                    const divPairProfile = document.getElementById('ctrl-pair-profile');
-                    if (divPairProfile) {
-                        divPairProfile.classList.remove('disabled');
                     }
 
                     const divChannel = document.getElementById('ctrl-channel');
@@ -6193,17 +7154,46 @@ static const char g_dashboard_html[] = R"html(
                 .catch(err => console.error('Status fetch failed:', err));
         }
 
-        function setRegion(region) {
-            const mReg = document.getElementById('meshtastic-gw-region');
-            if (mReg) mReg.value = String(region);
-            const mcReg = document.getElementById('meshcore-gw-region');
-            if (mcReg) mcReg.value = String(region);
+        function setRegion(val, selectEl) {
+            const snap = window.g_gatewayStatusSnap || {};
+            const prevRegion = snap.freq_region ? String(snap.freq_region) : '';
+            const isPaired = (snap.is_paired !== undefined)
+                ? !!snap.is_paired
+                : (typeof g_isPaired !== 'undefined' ? !!g_isPaired : (snap.paired_id > 0 && snap.paired_id !== 4294967295));
+            const regIds = ['region-select', 'meshtastic-gw-region', 'meshcore-gw-region'];
+            const syncAllSelects = (v) => {
+                if (!v) return;
+                regIds.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = String(v);
+                });
+                if (selectEl && regIds.indexOf(selectEl.id) === -1) {
+                    selectEl.value = String(v);
+                }
+                if (typeof updateMeshtasticFieldsFromPreset === 'function') updateMeshtasticFieldsFromPreset(true);
+                if (typeof updateMeshcoreFieldsFromProfile === 'function') updateMeshcoreFieldsFromProfile(true);
+            };
 
-            if (typeof updateMeshtasticFieldsFromPreset === 'function') updateMeshtasticFieldsFromPreset(true);
-            if (typeof updateMeshcoreFieldsFromProfile === 'function') updateMeshcoreFieldsFromProfile(true);
+            if (isPaired) {
+                if (!confirm('Changing the radio frequency region will disconnect your paired weather station. Continue?')) {
+                    syncAllSelects(prevRegion);
+                    return;
+                }
+            }
 
-            fetch(`/set_region?region=${region}`, { method: 'POST' })
-                .then(res => res.json())
+            syncAllSelects(val);
+
+            const url = `/set_region?region=${encodeURIComponent(val)}${isPaired ? '&force=1' : ''}`;
+            fetch(url, { method: 'POST' })
+                .then(async res => {
+                    let payload = null;
+                    try { payload = await res.json(); } catch (_) {}
+                    if (!res.ok) {
+                        const msg = (payload && (payload.error || payload.message)) || `Failed to change region (HTTP ${res.status})`;
+                        throw new Error(msg);
+                    }
+                    return payload;
+                })
                 .then(data => {
                     console.log('Region updated:', data);
                     // Clear channel-select options so it repopulates with the new region's base freq!
@@ -6213,14 +7203,12 @@ static const char g_dashboard_html[] = R"html(
                     if (typeof refreshMeshtastic === 'function') refreshMeshtastic();
                     if (typeof refreshMeshcore === 'function') refreshMeshcore();
                 })
-                .catch(err => console.error('Set region failed:', err));
-        }
-
-        function togglePasswordVisibility() {
-            const input = document.getElementById('api-passwd-input');
-            if (input) {
-                input.type = input.type === 'password' ? 'text' : 'password';
-            }
+                .catch(err => {
+                    console.error('Set region failed:', err);
+                    syncAllSelects(prevRegion);
+                    alert(err && err.message ? err.message : 'Failed to change region.');
+                    updateStats();
+                });
         }
 
         function toggleSniff() {
@@ -6443,13 +7431,25 @@ static const char g_dashboard_html[] = R"html(
         }
 
         function setChannel(slot) {
-            fetch(`/set_channel?slot=${slot}`, { method: 'POST' })
-                .then(res => res.json())
+            fetch(`/set_channel?slot=${encodeURIComponent(slot)}`, { method: 'POST' })
+                .then(async res => {
+                    let payload = null;
+                    try { payload = await res.json(); } catch (_) {}
+                    if (!res.ok) {
+                        const msg = (payload && (payload.error || payload.message)) || `Failed to set channel (HTTP ${res.status})`;
+                        throw new Error(msg);
+                    }
+                    return payload;
+                })
                 .then(data => {
                     console.log('Listen channel updated:', data);
                     updateStats();
                 })
-                .catch(err => console.error('Set channel failed:', err));
+                .catch(err => {
+                    console.error('Set channel failed:', err);
+                    alert(err && err.message ? err.message : 'Failed to set channel.');
+                    updateStats();
+                });
         }
 
         function toggleMqtt() {
@@ -6472,11 +7472,6 @@ static const char g_dashboard_html[] = R"html(
                 .then(res => res.json())
                 .then(data => {
                     console.log('Remote reboot armed state:', data);
-                    if (!data.reboot_pending && armed) {
-                        // Arm request rejected (not paired to a WS1300) - revert the toggle
-                        const t = document.getElementById('remote-reboot-toggle');
-                        if (t) t.checked = false;
-                    }
                     updateStats();
                 })
                 .catch(err => console.error('Remote reboot toggle failed:', err));
@@ -6493,20 +7488,37 @@ static const char g_dashboard_html[] = R"html(
         }
 
         function setStationPowerMode(mode) {
+            const snap = window.g_gatewayStatusSnap || {};
+            if (!snap.is_paired || snap.station_type !== 1300) return;
             let dbm = 0;
             if (mode === 'low') dbm = 2;
             else if (mode === 'high') dbm = 22;
             else dbm = 0; // auto
 
             setTxPower(dbm);
-            updateStationPowerUI(dbm);
+            updateStationPowerUI(dbm, true);
         }
 
-        function updateStationPowerUI(dbm) {
+        function updateStationPowerUI(dbm, canControl) {
             const btnLow = document.getElementById('sta-pwr-btn-low');
             const btnAuto = document.getElementById('sta-pwr-btn-auto');
             const btnHigh = document.getElementById('sta-pwr-btn-high');
+            const grp = document.getElementById('sta-tx-pwr-group');
             if (!btnLow || !btnAuto || !btnHigh) return;
+
+            const enabled = (canControl !== undefined)
+                ? !!canControl
+                : !!(window.g_gatewayStatusSnap && window.g_gatewayStatusSnap.is_paired && window.g_gatewayStatusSnap.station_type === 1300);
+
+            [btnLow, btnAuto, btnHigh].forEach(b => {
+                b.disabled = !enabled;
+                b.title = enabled ? '' : 'WS1300 only';
+            });
+            if (grp) {
+                grp.title = enabled
+                    ? 'Auto adapts power based on gateway distance / link quality; Low (2 dBm) for workbench; High (22 dBm) for max range.'
+                    : 'WS1300 only';
+            }
 
             btnLow.classList.remove('active');
             btnAuto.classList.remove('active');
@@ -6923,7 +7935,6 @@ static const char g_dashboard_html[] = R"html(
         }
 
         function updateSdLoggerStatus(diagnosticData = null) {
-            if (g_isScreenless !== false) return;
             return fetch('/sd/status')
                 .then(res => {
                     if (!res.ok) throw new Error('Could not read logger status');
@@ -7124,7 +8135,6 @@ static const char g_dashboard_html[] = R"html(
         }
 
         function updateSdCardInfo() {
-            if (g_isScreenless !== false) return Promise.resolve();
             if (sdRefreshInFlight) return sdRefreshInFlight;
 
             const button = document.getElementById('sd-refresh-btn');
@@ -7161,7 +8171,6 @@ static const char g_dashboard_html[] = R"html(
         }
 
         function runSdDiagnostics() {
-            if (g_isScreenless !== false) return Promise.resolve(null);
             const diagPanel = document.getElementById('sd-diag-panel');
             const diagContent = document.getElementById('sd-diag-content');
             const diagParts = document.getElementById('sd-diag-partitions');
@@ -8255,16 +9264,6 @@ static const char g_dashboard_html[] = R"html(
             const freqEl = document.getElementById('meshcore-gw-freq');
             if (freqEl) freqEl.textContent = cfg.freq_hz ? `${(cfg.freq_hz / 1e6).toFixed(3)} MHz` : 'unmapped';
 
-            const profNameEl = document.getElementById('meshcore-gw-profile-name');
-            if (profNameEl) {
-                const profileNames = ['Long Range (SF10/250k)', 'Medium (SF8/250k)', 'Narrow Extreme (SF11/125k)', 'Fast (SF7/250k)', 'EU/UK Narrow (SF8/62.5k)'];
-                if (cfg.gw_profile === 255) {
-                    profNameEl.textContent = 'Custom RF';
-                } else {
-                    profNameEl.textContent = profileNames[cfg.gw_profile !== undefined ? cfg.gw_profile : 4] || 'EU/UK Narrow (SF8/62.5k)';
-                }
-            }
-
             const sentEl = document.getElementById('meshcore-gw-sent-count');
             if (sentEl) sentEl.textContent = cfg.gw_sent_count !== undefined ? cfg.gw_sent_count : 0;
 
@@ -8274,9 +9273,6 @@ static const char g_dashboard_html[] = R"html(
                     ? 'never'
                     : `${cfg.gw_seconds_since_last}s ago`;
             }
-
-            const warn = document.getElementById('meshcore-gw-region-warning');
-            if (warn) warn.style.display = (cfg.gw_enabled && !cfg.freq_hz) ? 'block' : 'none';
         }
 
         function toggleMeshcoreCustomName(enable) {
@@ -8771,61 +9767,44 @@ static const char g_dashboard_html[] = R"html(
                 window.g_aiBridgeData = cfg;
             }
             const data = cfg || window.g_aiBridgeData;
-            const badge = document.getElementById('ai-bridge-header-badge');
+            try { wxmSyncAi(); } catch (e) {}
             const navPill = document.getElementById('nav-ai-pill');
 
             if (data) {
-                const ocPaired = !!(data.status && data.status.openclaw_paired);
-                const cbConn = !!(data.status && data.status.cloud_bridge_connected);
-                const ocEn = !!(data.config && data.config.openclaw_enabled);
-                const cbEn = !!(data.config && data.config.cloud_bridge_enabled);
-
-                if (badge) {
-                    if (ocPaired && cbConn) {
-                        badge.textContent = 'OpenClaw + Cloud Connected';
-                        badge.style.background = 'rgba(0, 245, 160, 0.15)';
-                        badge.style.color = '#00f5a0';
-                    } else if (ocPaired) {
-                        badge.textContent = 'OpenClaw Connected';
-                        badge.style.background = 'rgba(0, 210, 255, 0.15)';
-                        badge.style.color = '#00d2ff';
-                    } else if (cbConn) {
-                        badge.textContent = 'Cloud Bridge Connected';
-                        badge.style.background = 'rgba(187, 134, 252, 0.15)';
-                        badge.style.color = '#bb86fc';
-                    } else if (ocEn || cbEn) {
-                        badge.textContent = 'Connecting...';
-                        badge.style.background = 'rgba(255, 193, 7, 0.15)';
-                        badge.style.color = '#ffc107';
-                    } else {
-                        badge.textContent = 'Local REST + SKILL Ready';
-                        badge.style.background = 'rgba(0, 245, 160, 0.12)';
-                        badge.style.color = '#00f5a0';
-                    }
-                }
+                const r = wxmAiRoster(data);
 
                 if (navPill) {
-                    if (ocPaired && cbConn) {
-                        navPill.textContent = 'OC+MCP';
-                        navPill.style.background = 'rgba(0, 245, 160, 0.18)';
-                        navPill.style.color = '#00f5a0';
-                    } else if (ocPaired) {
-                        navPill.textContent = 'OpenClaw';
-                        navPill.style.background = 'rgba(0, 210, 255, 0.18)';
-                        navPill.style.color = '#00d2ff';
-                    } else if (cbConn) {
-                        navPill.textContent = 'Cloud MCP';
-                        navPill.style.background = 'rgba(187, 134, 252, 0.18)';
-                        navPill.style.color = '#bb86fc';
-                    } else if (ocEn || cbEn) {
-                        navPill.textContent = 'Sync';
-                        navPill.style.background = 'rgba(255, 193, 7, 0.18)';
-                        navPill.style.color = '#ffc107';
+                    if (r.total > 0) {
+                        navPill.textContent = String(r.total);
+                        if (r.offline > 0) {
+                            navPill.style.background = 'rgba(220, 154, 14, 0.18)';
+                            navPill.style.color = 'var(--accent-warn)';
+                        } else {
+                            navPill.style.background = 'rgba(30, 142, 90, 0.18)';
+                            navPill.style.color = 'var(--accent-green-fg)';
+                        }
                     } else {
                         navPill.textContent = 'Ready';
-                        navPill.style.background = 'rgba(0, 245, 160, 0.14)';
-                        navPill.style.color = '#00f5a0';
+                        navPill.style.background = 'rgba(30, 142, 90, 0.16)';
+                        navPill.style.color = 'var(--accent-green-fg)';
                     }
+                }
+                const hdrAiLabel = document.getElementById('header-ai-btn-label');
+                const hdrAiBtn = document.getElementById('header-ai-btn');
+                if (hdrAiLabel) {
+                    if (r.total > 0) {
+                        const base = r.total === 1 ? '1 AI Assistant' : `${r.total} AI Assistants`;
+                        hdrAiLabel.textContent = r.offline > 0 ? `${base} · ${r.offline} offline` : base;
+                    } else if (r.cb) {
+                        hdrAiLabel.textContent = 'AI Ready';
+                    } else {
+                        hdrAiLabel.innerHTML = 'Connect AI Assistant &rarr;';
+                    }
+                }
+                if (hdrAiBtn) {
+                    hdrAiBtn.title = r.offline > 0
+                        ? `${r.total} configured (${r.offline} offline) — click to manage AI assistants`
+                        : 'Open AI & Agents onboarding, OpenClaw, MCP, and Home Assistant setup';
                 }
             }
 
@@ -8841,6 +9820,7 @@ static const char g_dashboard_html[] = R"html(
         function applyAiBridgeConfig(data) {
             if (!data) return;
             updateAiBridgePanelState(data);
+            tbAiApplyState(data);
 
             const st = data.status || {};
             const cfg = data.config || {};
@@ -8864,18 +9844,40 @@ static const char g_dashboard_html[] = R"html(
 
             const cbBadge = document.getElementById('ai-cb-status-badge');
             if (cbBadge) {
-                if (st.cloud_bridge_connected) {
-                    cbBadge.textContent = 'Connected';
-                    cbBadge.style.background = 'rgba(0, 245, 160, 0.15)';
+                if (data.cloud_paired && st.cloud_bridge_connected) {
+                    cbBadge.textContent = 'Connected \u2713';
+                    cbBadge.style.background = 'rgba(0, 245, 160, 0.16)';
                     cbBadge.style.color = '#00f5a0';
-                } else if (cfg.cloud_bridge_enabled) {
-                    cbBadge.textContent = 'Connecting';
+                } else if (st.cloud_pairing_code) {
+                    cbBadge.textContent = 'Code active';
+                    cbBadge.style.background = 'rgba(56, 189, 248, 0.16)';
+                    cbBadge.style.color = '#38bdf8';
+                } else if (data.cloud_paired) {
+                    cbBadge.textContent = 'Reconnecting\u2026';
                     cbBadge.style.background = 'rgba(255, 193, 7, 0.15)';
                     cbBadge.style.color = '#ffc107';
                 } else {
-                    cbBadge.textContent = 'Disabled';
+                    cbBadge.textContent = 'Ready';
                     cbBadge.style.background = 'rgba(255, 255, 255, 0.08)';
                     cbBadge.style.color = 'var(--text-muted)';
+                }
+            }
+            const rosterFoot = document.getElementById('ai-roster-foot');
+            if (rosterFoot) {
+                rosterFoot.style.display = data.cloud_paired ? 'block' : 'none';
+            }
+            renderAiRoster(data);
+
+            const lanBadge = document.getElementById('ai-lan-status-badge');
+            if (lanBadge) {
+                if (cfg.lan_bridge_enabled) {
+                    lanBadge.textContent = 'On';
+                    lanBadge.style.background = 'rgba(0, 245, 160, 0.15)';
+                    lanBadge.style.color = '#00f5a0';
+                } else {
+                    lanBadge.textContent = 'Off';
+                    lanBadge.style.background = 'rgba(255, 255, 255, 0.08)';
+                    lanBadge.style.color = 'var(--text-muted)';
                 }
             }
 
@@ -8884,10 +9886,8 @@ static const char g_dashboard_html[] = R"html(
                 devIdEl.textContent = st.openclaw_device_id || data.gateway_id || '-';
             }
 
-            const codeBox = document.getElementById('ai-cb-pair-code-box');
-            if (codeBox && st.cloud_pairing_code) {
-                codeBox.textContent = `CODE: ${st.cloud_pairing_code}`;
-            }
+            // Also picks up a code requested from the touchscreen (Settings -> Connect AI).
+            syncCloudPairCode(st.cloud_pairing_code || '', Number(data.cloud_pair_expires_at) || 0, !!data.cloud_paired);
 
             if (g_isAiBridgeEditing) return;
 
@@ -8896,42 +9896,216 @@ static const char g_dashboard_html[] = R"html(
 
             setChk('ai-oc-enabled', cfg.openclaw_enabled);
             setVal('ai-oc-uri', cfg.openclaw_uri || '');
+            setVal('ai-oc-session-key', cfg.openclaw_session_key || 'main');
             setVal('ai-oc-gust-th', cfg.gust_alert_threshold_ms ?? 15.0);
-            setVal('ai-oc-rain-th', cfg.rain_alert_threshold_mmh ?? 10.0);
-            setChk('ai-cb-enabled', cfg.cloud_bridge_enabled);
+            setVal('ai-oc-rain-th', cfg.rain_alert_threshold_mmh ?? 5.0);
             setVal('ai-cb-url', cfg.cloud_bridge_url || 'wss://esp.weatherxm.com/ws/device');
             setChk('ai-lan-enabled', !!cfg.lan_bridge_enabled);
             setVal('ai-cam-url', cfg.default_camera_url || '');
+        }
+
+        // ---- Connected AI Assistants roster ----------------------------------------------------
+        // Client names and ids come from OAuth registrations and the pairing page: they are
+        // untrusted. Rows are built with createElement + textContent only, never innerHTML, so
+        // every name and id is HTML-escaped by construction.
+        const g_aiRosterRemoving = new Set();
+
+        function aiRosterMsg(text, isErr) {
+            const el = document.getElementById('ai-roster-msg');
+            if (!el) return;
+            el.style.color = isErr ? '#ff6b6b' : 'var(--text-muted)';
+            el.textContent = text || '';
+        }
+
+        function aiAgo(ts) {
+            const d = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+            if (d < 60) return 'just now';
+            if (d < 3600) return Math.floor(d / 60) + 'm ago';
+            if (d < 86400) return Math.floor(d / 3600) + 'h ago';
+            return Math.floor(d / 86400) + 'd ago';
+        }
+
+        function aiPairedDate(ts) {
+            if (!ts) return '';
+            try {
+                return 'Paired ' + new Date(ts * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function aiOpenClawHost(uri) {
+            const m = /^wss?:\/\/([^\/?#]+)/i.exec(String(uri || ''));
+            return m ? m[1] : '';
+        }
+
+        function aiSortedCloudClients(data) {
+            const list = Array.isArray(data && data.cloud_clients) ? data.cloud_clients.slice(0, 8) : [];
+            return list
+                .filter(c => c && typeof c.id === 'string' && c.id)
+                .sort((a, b) => ((b.last_used_at || 0) - (a.last_used_at || 0)) || ((b.created_at || 0) - (a.created_at || 0)));
+        }
+
+        function aiRosterRow(opts) {
+            const row = tbEl('div', 'ai-roster-row' + (opts.off ? ' off' : ''));
+            const dot = tbEl('span', 'ai-roster-dot' + (opts.live ? ' live' : ''));
+            dot.setAttribute('aria-hidden', 'true');
+            row.appendChild(dot);
+            const main = tbEl('div', 'ai-roster-main');
+            const name = tbEl('div', 'ai-roster-name');
+            name.appendChild(tbEl('span', '', opts.name));
+            name.appendChild(tbEl('span', 'ai-roster-badge' + (opts.lan ? ' lan' : ''), opts.badge));
+            main.appendChild(name);
+            main.appendChild(tbEl('div', 'ai-roster-sub', opts.sub));
+            row.appendChild(main);
+            const btn = tbEl('button', 'ai-roster-act', opts.actionLabel);
+            btn.type = 'button';
+            if (opts.actionDisabled) btn.disabled = true;
+            if (opts.actionTitle) btn.title = opts.actionTitle;
+            btn.addEventListener('click', opts.onAction);
+            row.appendChild(btn);
+            return row;
+        }
+
+        function renderAiRoster(data) {
+            const list = document.getElementById('ai-roster-list');
+            if (!list || !data) return;
+            const cfg = data.config || {};
+            const r = wxmAiRoster(data);
+            const frag = document.createDocumentFragment();
+
+            if (r.ocListed) {
+                const host = aiOpenClawHost(cfg.openclaw_uri || cfg.openclaw_gw_uri);
+                frag.appendChild(aiRosterRow({
+                    name: 'OpenClaw',
+                    badge: 'Local LAN',
+                    lan: true,
+                    live: r.ocLive,
+                    sub: (r.ocLive ? 'Live' : 'Offline') + (host ? ' \u00b7 ' + host : ''),
+                    actionLabel: 'Disconnect',
+                    onAction: disconnectOpenClawFromRoster
+                }));
+            }
+
+            const nameCounts = {};
+            r.cloud.forEach(c => {
+                const base = String(c.name || 'AI Assistant').trim() || 'AI Assistant';
+                nameCounts[base] = (nameCounts[base] || 0) + 1;
+            });
+
+            r.cloud.forEach(c => {
+                const removing = g_aiRosterRemoving.has(c.id);
+                const paired = aiPairedDate(c.created_at);
+                const baseName = String(c.name || 'AI Assistant').trim() || 'AI Assistant';
+                const idTail = c.id.length > 4 ? c.id.slice(-4) : c.id;
+                const displayName = nameCounts[baseName] > 1 ? `${baseName} (${idTail})` : baseName;
+                // A Cloud assistant only talks when its owner prompts it, so it is never "Live".
+                const status = !r.cb ? 'Station offline from cloud'
+                    : (c.last_used_at ? 'Last used ' + aiAgo(c.last_used_at) : 'Never used');
+                frag.appendChild(aiRosterRow({
+                    name: displayName,
+                    badge: 'Cloud',
+                    off: !r.cb,
+                    sub: status + (paired ? ' \u00b7 ' + paired : ''),
+                    actionLabel: removing ? 'Removing\u2026' : 'Remove',
+                    actionDisabled: removing || !r.cb,
+                    actionTitle: r.cb ? '' : 'Station offline from cloud',
+                    onAction: () => revokeCloudClient(c.id, displayName)
+                }));
+            });
+
+            if (data.cloud_paired && !data.cloud_clients_synced) {
+                frag.appendChild(tbEl('div', 'ai-roster-note', r.cb
+                    ? 'Waiting for the list of Cloud assistants from the cloud\u2026'
+                    : 'Station offline from cloud \u2014 paired Cloud assistants will be listed when it reconnects.'));
+            } else if (r.total === 0) {
+                const empty = tbEl('div', 'ai-roster-empty');
+                empty.appendChild(tbEl('span', '', 'No assistants paired yet'));
+                const go = tbEl('button', 'btn-sm-ctrl', 'Pair an assistant \u2193');
+                go.type = 'button';
+                go.style.fontWeight = '600';
+                go.addEventListener('click', () => {
+                    const panel = document.getElementById('ai-bridge-panel');
+                    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+                empty.appendChild(go);
+                frag.appendChild(empty);
+            }
+
+            list.replaceChildren(frag);
+            wxmSet('ai-roster-count', String(r.total));
+        }
+
+        function disconnectOpenClawFromRoster() {
+            if (!confirm('Disconnect OpenClaw (LAN) from this WG1200?')) return;
+            patchAiConfig({ openclaw_enabled: false }, 'ai-roster-msg');
+        }
+
+        const AI_REVOKE_ERRORS = {
+            cloud_bridge_offline: 'Station offline from cloud \u2014 try again when it reconnects.',
+            revoke_not_sent: 'Could not reach the cloud \u2014 try again.',
+            invalid_id: 'That assistant is no longer in the list.'
+        };
+
+        // No optimistic delete: the row stays until the cloud confirms with a new roster.
+        function revokeCloudClient(id, name) {
+            if (g_aiRosterRemoving.has(id)) return;
+            if (!confirm('Remove "' + name + '"? It loses access to this WG1200 at once.')) return;
+            g_aiRosterRemoving.add(id);
+            aiRosterMsg('', false);
+            if (window.g_aiBridgeData) renderAiRoster(window.g_aiBridgeData);
+            const finish = (text, isErr, data) => {
+                g_aiRosterRemoving.delete(id);
+                if (data) applyAiBridgeConfig(data);
+                else if (window.g_aiBridgeData) renderAiRoster(window.g_aiBridgeData);
+                aiRosterMsg(text, isErr);
+            };
+            const waitForAck = (triesLeft) => {
+                fetch('/api/v1/ai/config')
+                    .then(res => res.json())
+                    .then(data => {
+                        const still = Array.isArray(data.cloud_clients) && data.cloud_clients.some(c => c && c.id === id);
+                        if (!still) { finish('Removed \u2713', false, data); return; }
+                        if (triesLeft <= 0) { finish('The cloud has not confirmed yet \u2014 the list updates as soon as it does.', true, data); return; }
+                        setTimeout(() => waitForAck(triesLeft - 1), 700);
+                    })
+                    .catch(() => {
+                        if (triesLeft <= 0) { finish('Could not confirm the removal \u2014 check the list again in a moment.', true); return; }
+                        setTimeout(() => waitForAck(triesLeft - 1), 700);
+                    });
+            };
+            fetch('/api/v1/ai/cloud_revoke', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: id })
+            })
+                .then(res => res.json().then(body => ({ status: res.status, body: body })))
+                .then(r => {
+                    if (r.status >= 200 && r.status < 300 && r.body && r.body.ok) {
+                        setTimeout(() => waitForAck(10), 400);
+                    } else {
+                        const code = (r.body && r.body.error) || ('HTTP ' + r.status);
+                        finish(AI_REVOKE_ERRORS[code] || ('Remove failed: ' + code), true);
+                    }
+                })
+                .catch(err => finish('Remove failed: ' + err.message, true));
         }
 
         function refreshAiBridgeConfig() {
             fetch('/api/v1/ai/config')
                 .then(res => res.json())
                 .then(applyAiBridgeConfig)
-                .catch(() => {});
+                .catch(err => console.warn('AI config refresh failed:', err));
         }
 
-        function saveAiBridgeConfig() {
-            const getVal = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-            const getChk = id => { const el = document.getElementById(id); return el ? !!el.checked : false; };
+        function setAiInlineMsg(elId, text, isErr) {
+            const el = document.getElementById(elId);
+            if (!el) return;
+            el.style.color = isErr ? '#ff6b6b' : '#00f5a0';
+            el.textContent = text;
+        }
 
-            const payload = {
-                openclaw_enabled: getChk('ai-oc-enabled'),
-                openclaw_uri: getVal('ai-oc-uri'),
-                gust_alert_threshold_ms: parseFloat(getVal('ai-oc-gust-th') || '15.0'),
-                rain_alert_threshold_mmh: parseFloat(getVal('ai-oc-rain-th') || '10.0'),
-                cloud_bridge_enabled: getChk('ai-cb-enabled'),
-                cloud_bridge_url: getVal('ai-cb-url'),
-                lan_bridge_enabled: getChk('ai-lan-enabled'),
-                default_camera_url: getVal('ai-cam-url')
-            };
-            const ocToken = getVal('ai-oc-token');
-            if (ocToken) payload.openclaw_token = ocToken;
-            const ocSetup = getVal('ai-oc-setup-code');
-            if (ocSetup) payload.setup_code = ocSetup;
-            const cbToken = getVal('ai-cb-token');
-            if (cbToken) payload.cloud_bridge_token = cbToken;
-
+        function patchAiConfig(payload, statusElId) {
             fetch('/api/v1/ai/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -8940,28 +10114,162 @@ static const char g_dashboard_html[] = R"html(
                 .then(res => res.json())
                 .then(data => {
                     g_isAiBridgeEditing = false;
-                    const sEl = document.getElementById('ai-oc-setup-code');
-                    if (sEl) sEl.value = '';
                     applyAiBridgeConfig(data);
-                    alert('AI Bridge settings saved.');
+                    if (statusElId) setAiInlineMsg(statusElId, 'Saved \u2713', false);
                 })
-                .catch(err => alert(`Failed to save AI Bridge settings: ${err.message}`));
+                .catch(err => {
+                    if (statusElId) setAiInlineMsg(statusElId, `Failed: ${err.message}`, true);
+                });
         }
 
+        function saveOpenClawCard() {
+            const getVal = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+            const raw = getVal('ai-oc-uri');
+            const payload = {
+                openclaw_enabled: true,
+                openclaw_session_key: getVal('ai-oc-session-key') || 'main',
+                gust_alert_threshold_ms: parseFloat(getVal('ai-oc-gust-th') || '15.0'),
+                rain_alert_threshold_mmh: parseFloat(getVal('ai-oc-rain-th') || '5.0')
+            };
+            if (raw) {
+                if (/^wss?:\/\//i.test(raw)) payload.openclaw_uri = raw;
+                else payload.setup_code = raw;
+            }
+            const ocToken = getVal('ai-oc-token');
+            if (ocToken) payload.openclaw_token = ocToken;
+            patchAiConfig(payload, 'ai-oc-save-msg');
+        }
+
+        function unpairCloudAiBridge() {
+            if (!confirm('Unpair ALL Cloud AI assistants from this WG1200? Every Cloud assistant loses access and must be paired again.')) return;
+            fetch('/api/v1/ai/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cloud_unpair: true, cloud_bridge_enabled: false })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    renderCloudPairCode('', 0);
+                    setAiInlineMsg('ai-cb-status-msg', 'Disconnected.', false);
+                    applyAiBridgeConfig(data);
+                })
+                .catch(err => setAiInlineMsg('ai-cb-status-msg', `Disconnect failed: ${err.message}`, true));
+        }
+
+        // ---- Step 1 code + live countdown, Step 2 dim state ------------------------------------
+        // One code is live at a time. The deadline is kept on the browser clock so the countdown
+        // stays right even if the station clock and this computer disagree.
+        let g_cloudPairCode = '';
+        let g_cloudPairDeadlineMs = 0;
+        let g_cloudPairTimer = null;
+        let g_cloudPaired = false;
+        const CLOUD_PAIR_MAX_MS = 600000;
+
+        function setCloudStep2Ready(ready) {
+            const box = document.getElementById('ai-cb-step2-box');
+            const cue = document.getElementById('ai-cb-step2-cue');
+            if (box) {
+                // Dimmed is a hint only: the link and Copy button always work.
+                const lit = ready || g_cloudPaired;
+                box.dataset.ready = ready ? '1' : '0';
+                box.style.opacity = lit ? '1' : '0.6';
+                box.style.borderColor = ready ? 'rgba(56,189,248,0.55)' : 'var(--card-border)';
+            }
+            if (cue) {
+                if (ready) {
+                    cue.style.color = 'var(--accent-blue)';
+                    cue.style.fontWeight = '700';
+                    cue.textContent = 'Next \u2192 copy this link into your AI app, then enter your code.';
+                } else {
+                    cue.style.color = 'var(--text-muted)';
+                    cue.style.fontWeight = '400';
+                    cue.textContent = g_cloudPaired
+                        ? 'Adding another AI app? Get a new code first, then paste this link.'
+                        : 'Get your code first \u2014 you can still copy the link any time.';
+                }
+            }
+        }
+
+        function tickCloudPairCountdown() {
+            const el = document.getElementById('ai-cb-code-countdown');
+            const left = Math.max(0, Math.ceil((g_cloudPairDeadlineMs - Date.now()) / 1000));
+            if (left <= 0) {
+                renderCloudPairCode('', 0);
+                setAiInlineMsg('ai-cb-status-msg', 'That code expired. Click Get my code for a new one.', true);
+                return;
+            }
+            if (el) el.textContent = `Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        }
+
+        function renderCloudPairCode(code, deadlineMs) {
+            const live = /^[0-9]{6}$/.test(code || '') && deadlineMs > Date.now();
+            // A code that just went away takes its "also on your WG1200 screen" line with it.
+            if (!live && g_cloudPairCode) setAiInlineMsg('ai-cb-status-msg', '', false);
+            g_cloudPairCode = live ? code : '';
+            g_cloudPairDeadlineMs = live ? deadlineMs : 0;
+            if (g_cloudPairTimer) { clearInterval(g_cloudPairTimer); g_cloudPairTimer = null; }
+            const row = document.getElementById('ai-cb-code-row');
+            const codeBox = document.getElementById('ai-cb-pair-code-box');
+            const btn = document.getElementById('ai-cb-pair-btn');
+            if (codeBox) codeBox.textContent = g_cloudPairCode;
+            if (row) row.style.display = live ? 'flex' : 'none';
+            if (btn) btn.textContent = live ? 'Get a new code' : 'Get my code';
+            setCloudStep2Ready(live);
+            if (live) {
+                tickCloudPairCountdown();
+                g_cloudPairTimer = setInterval(tickCloudPairCountdown, 1000);
+            }
+        }
+
+        // Called on every /api/v1/ai/config refresh. expiresAtSec is the station's Unix time.
+        function syncCloudPairCode(code, expiresAtSec, paired) {
+            g_cloudPaired = paired;
+            if (!code) {
+                if (g_cloudPairCode) renderCloudPairCode('', 0); else setCloudStep2Ready(false);
+                return;
+            }
+            if (code === g_cloudPairCode) return; // already counting down on the browser clock
+            const leftMs = Math.min(CLOUD_PAIR_MAX_MS, expiresAtSec * 1000 - Date.now());
+            renderCloudPairCode(code, Date.now() + (leftMs > 0 ? leftMs : 0));
+            if (g_cloudPairCode) {
+                setAiInlineMsg('ai-cb-status-msg', 'This code is also on your WG1200 screen.', false);
+            }
+        }
+
+        function copyCloudPairCode() {
+            if (!g_cloudPairCode) return;
+            copyRawTextWithFeedback(g_cloudPairCode, document.getElementById('ai-cb-copy-code-btn'), 'Copy code');
+        }
+
+        // Only ever runs from the Get my code button: never on tab load, so opening the page
+        // neither spends the bridge rate limit nor pops the pairing overlay on the LCD.
         function pairCloudAiBridge() {
+            const btn = document.getElementById('ai-cb-pair-btn');
+            if (btn) btn.disabled = true;
+            setAiInlineMsg('ai-cb-status-msg', 'Getting code\u2026', false);
             fetch('/api/v1/ai/cloud_pair', { method: 'POST' })
                 .then(res => res.json())
                 .then(data => {
-                    if (data && data.pairing_code) {
-                        const codeBox = document.getElementById('ai-cb-pair-code-box');
-                        if (codeBox) codeBox.textContent = `CODE: ${data.pairing_code}`;
-                        g_isAiBridgeEditing = false;
+                    if (btn) btn.disabled = false;
+                    if (data && (data.pairing_code || data.pair_code)) {
+                        const code = data.pairing_code || data.pair_code;
+                        const ttlSec = Math.min(600, Math.max(1, Number(data.expires_in_sec) || 600));
+                        renderCloudPairCode(code, Date.now() + ttlSec * 1000);
+                        setAiInlineMsg('ai-cb-status-msg', 'This code is also on your WG1200 screen.', false);
+                        const pairLink = document.getElementById('ai-cb-pair-link');
+                        if (pairLink) {
+                            const href = data.pair_url || `${deriveCloudBridgeOrigin()}/pair`;
+                            pairLink.href = href.includes('?') ? `${href}&code=${encodeURIComponent(code)}` : `${href}?code=${encodeURIComponent(code)}`;
+                        }
                         refreshAiBridgeConfig();
                     } else {
-                        alert(data.error || 'Cloud pairing failed');
+                        setAiInlineMsg('ai-cb-status-msg', (data && data.error) || 'Could not get code (check Wi-Fi internet access).', true);
                     }
                 })
-                .catch(err => alert(`Cloud pairing request failed: ${err.message}`));
+                .catch(err => {
+                    if (btn) btn.disabled = false;
+                    setAiInlineMsg('ai-cb-status-msg', `Request failed: ${err.message}`, true);
+                });
         }
 
         function triggerAiQuickAction(actionId) {
@@ -9003,156 +10311,127 @@ static const char g_dashboard_html[] = R"html(
 
         function testAiBuzzer() {
             const stMsg = document.getElementById('tb-status-msg');
-            fetch('/api/v1/buzzer?pattern=chime', { method: 'POST' })
+            const sel = document.getElementById('tb-card-beep');
+            const pattern = (sel && sel.value && sel.value !== 'none') ? sel.value : 'chime';
+            fetch('/api/v1/buzzer?pattern=' + encodeURIComponent(pattern), { method: 'POST' })
                 .then(res => res.json())
                 .then(() => {
                     if (stMsg) {
                         stMsg.style.color = '#ffc107';
-                        stMsg.textContent = '🔔 Played chime pattern on WG1200 piezo buzzer.';
+                        stMsg.textContent = `🔔 Played "${pattern}" on the WG1200 buzzer (audio only — screen unchanged).`;
                     }
                 })
                 .catch(() => {});
         }
 
-        const AI_PLATFORM_KEYS = ['openclaw', 'mcp', 'ha', 'lan'];
+        function selectAiPlatformTab() {}
+        function initAiPlatformTabs() {}
 
-        function selectAiPlatformTab(selectedKey, focusSelected) {
-            let selectedTabEl = null;
-            AI_PLATFORM_KEYS.forEach(key => {
-                const tab = document.getElementById('ai-ptab-' + key);
-                const panel = document.getElementById('ai-ppanel-' + key);
-                const isSel = (key === selectedKey);
-                if (tab) {
-                    tab.setAttribute('aria-selected', isSel ? 'true' : 'false');
-                    tab.toggleAttribute('focusgroupstart', isSel);
-                    if (!Object.hasOwn(HTMLElement.prototype, 'focusGroup')) {
-                        tab.tabIndex = isSel ? 0 : -1;
-                    }
-                    if (isSel) selectedTabEl = tab;
-                }
-                if (panel) {
-                    panel.hidden = isSel ? false : 'until-found';
-                }
-            });
-            if (selectedTabEl) {
-                if (focusSelected) selectedTabEl.focus();
-                try {
-                    selectedTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-                } catch (_) {
-                    selectedTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                }
+        let g_aiOnboardPromptMode = 'cloud';
+        let g_aiOnboardPromptUserChosen = true;
+
+        function deriveCloudBridgeOrigin() {
+            const aiData = window.g_aiBridgeData || {};
+            const urlInput = document.getElementById('ai-cb-url');
+            const inputUrl = urlInput ? urlInput.value.trim() : '';
+            const cbRaw = inputUrl || (aiData.config && aiData.config.cloud_bridge_url) || 'wss://esp.weatherxm.com/ws/device';
+            try {
+                const parsed = new URL(cbRaw.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:'));
+                return parsed.origin;
+            } catch (_) {
+                return 'https://esp.weatherxm.com';
             }
         }
 
-        function initAiPlatformTabs() {
-            const tablist = document.getElementById('ai-platform-tablist');
-            if (!tablist) return;
-
-            AI_PLATFORM_KEYS.forEach(key => {
-                const panel = document.getElementById('ai-ppanel-' + key);
-                if (panel) {
-                    panel.addEventListener('beforematch', () => selectAiPlatformTab(key, false));
-                }
-            });
-
-            if (!CSS.supports('animation-timeline', 'scroll()')) {
-                const first = tablist.firstElementChild;
-                const last = tablist.lastElementChild;
-                if (first && last) {
-                    const edgeObs = new IntersectionObserver(entries => {
-                        for (const { target, intersectionRatio } of entries) {
-                            tablist.classList.toggle(target === first ? 'more-start' : 'more-end', intersectionRatio < 1);
-                        }
-                    }, { root: tablist, threshold: 1, rootMargin: '1px' });
-                    edgeObs.observe(first);
-                    edgeObs.observe(last);
-                }
-            }
-
-            if (!Object.hasOwn(HTMLElement.prototype, 'focusGroup')) {
-                AI_PLATFORM_KEYS.forEach((key, idx) => {
-                    const tab = document.getElementById('ai-ptab-' + key);
-                    if (tab) tab.tabIndex = idx === 0 ? 0 : -1;
-                });
-                import('https://cdn.jsdelivr.net/npm/@microsoft/focusgroup-polyfill/+esm')
-                    .then(mod => { if (mod && typeof mod.polyfill === 'function') mod.polyfill(); })
-                    .catch(() => {});
-
-                tablist.addEventListener('keydown', (e) => {
-                    if (Object.hasOwn(HTMLElement.prototype, 'focusGroup')) return;
-                    const curIdx = AI_PLATFORM_KEYS.findIndex(k => document.getElementById('ai-ptab-' + k) === document.activeElement);
-                    if (curIdx < 0) return;
-                    let nextIdx = -1;
-                    if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % AI_PLATFORM_KEYS.length;
-                    else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + AI_PLATFORM_KEYS.length) % AI_PLATFORM_KEYS.length;
-                    else if (e.key === 'Home') nextIdx = 0;
-                    else if (e.key === 'End') nextIdx = AI_PLATFORM_KEYS.length - 1;
-                    if (nextIdx >= 0) {
-                        e.preventDefault();
-                        selectAiPlatformTab(AI_PLATFORM_KEYS[nextIdx], true);
-                    }
-                });
-            }
+        function setAiOnboardPromptMode(mode, userTriggered = true) {
+            g_aiOnboardPromptMode = (mode === 'cloud') ? 'cloud' : 'lan';
+            if (userTriggered) g_aiOnboardPromptUserChosen = true;
+            refreshAiDynamicSnippets();
         }
 
         function refreshAiDynamicSnippets() {
             const stSnap = window.g_gatewayStatusSnap || {};
             const aiData = window.g_aiBridgeData || {};
-            const host = window.location.host || stSnap.wifi_ip || '192.168.1.198';
+            const host = stSnap.wifi_ip || window.location.host || 'weatherxm.local';
             const devName = stSnap.dev_name || 'WeatherXM WG1200';
-            const fwVer = stSnap.fw_version ? ('v' + stSnap.fw_version) : 'v0.9.1';
+            const fwVer = stSnap.fw_version ? ('v' + stSnap.fw_version) : 'v0.9.3';
             const gwId = aiData.gateway_id || (aiData.status && aiData.status.openclaw_device_id) || 'WG1200-ESP32S3';
-            const isPaired = (stSnap.paired_id !== undefined && stSnap.paired_id !== -1);
+            const isPaired = !!stSnap.is_paired || (stSnap.paired_id !== undefined && stSnap.paired_id !== -1 && stSnap.paired_id !== 4294967295);
             const stationStr = isPaired
-                ? `Paired WS${stSnap.station_type || 1001} (#${stSnap.paired_id}, ${stSnap.active_link ? 'live RF link' : 'awaiting check-in'})`
+                ? `Paired WS${stSnap.station_type || 1001} (${stationHex(stSnap.paired_id)}, ${stSnap.active_link ? 'live RF link' : 'awaiting check-in'})`
                 : 'Unpaired (LoRa receiver ready)';
+
+            const ocConnected = !!(aiData.status && aiData.status.openclaw_paired);
+            const ocNodeId = (aiData.status && aiData.status.openclaw_device_id) || '';
+            const cbConnected = !!(aiData.status && aiData.status.cloud_bridge_connected);
+            const pairCode = (aiData.status && aiData.status.cloud_pairing_code) ? aiData.status.cloud_pairing_code : '<6-DIGIT-CODE>';
+            const cbOrigin = deriveCloudBridgeOrigin();
+            const mcpUrl = `${cbOrigin}/mcp`;
+            const pairUrl = `${cbOrigin}/pair`;
+
+            if (!g_aiOnboardPromptUserChosen) {
+                const autoMode = (cbConnected && !ocConnected) ? 'cloud' : 'lan';
+                g_aiOnboardPromptMode = autoMode;
+            }
+
+            const pairLink = document.getElementById('ai-cb-pair-link');
+            if (pairLink) {
+                const hasCode = pairCode && pairCode !== '<6-DIGIT-CODE>';
+                pairLink.href = hasCode ? `${pairUrl}?code=${encodeURIComponent(pairCode)}` : pairUrl;
+                pairLink.textContent = pairUrl;
+            }
+
+            const mcpInline = document.getElementById('ai-cb-mcp-url-inline');
+            if (mcpInline) mcpInline.textContent = mcpUrl;
 
             const promptEl = document.getElementById('ai-onboard-prompt-text');
             if (promptEl) {
-                promptEl.textContent =
-`I have a WeatherXM WG1200 Smart Weather & AI Display Gateway on my LAN:
-- Base URL: http://${host}
-- Device: ${devName} (${fwVer}) · Hardware ID: ${gwId}
-- Weather Station: ${stationStr}
-- Agent Skill Pack (read first): http://${host}/SKILL.md
-- Full HTTP API Reference: http://${host}/llms.txt
-
-Step 1: Fetch http://${host}/SKILL.md and http://${host}/api/v1/weather to inspect live rooftop weather, 24h rollups, and all 480x480 IPS touch display + buzzer capabilities.
-Step 2 (if you are OpenClaw): Pair this WG1200 as a native 2-way WebSocket node by allowlisting the 12 commands listed in /SKILL.md, POSTing {"openclaw_enabled":true,"openclaw_uri":"ws://<YOUR_OPENCLAW_LAN_IP>:18789/ws/node"} to http://${host}/api/v1/ai/config, and approving the Ed25519 node request via 'openclaw devices list' / 'openclaw devices approve'.
-Step 3: Send a welcome card to the WG1200 screen via POST http://${host}/api/v1/display/card confirming you are connected!`;
+                if (g_aiOnboardPromptMode === 'cloud') {
+                    const statusLine = cbConnected
+                        ? `It is online via the remote MCP bridge at ${mcpUrl}.`
+                        : `First connect ${mcpUrl} in ChatGPT / Claude.ai Connectors (or claim a 6-digit code at ${pairUrl}${pairCode !== '<6-DIGIT-CODE>' ? ` — code ${pairCode}` : ''}) and tap Approve on the WG1200 LCD.`;
+                    promptEl.textContent =
+`My WeatherXM WG1200 ("${devName}", ${fwVer}, ${stationStr}, gateway ${gwId}) is connected via the weatherxm-wg1200 MCP server (${mcpUrl}).
+${statusLine}
+1. Call weather_read to inspect live rooftop weather, units, and location (lat/lon/H3 cell).
+2. If WeatherXM FACT MCP (https://fact.weatherxm.com/mcp) is connected, check get_best_forecast_model for this location to find the top-ranked regional forecast model.
+3. Push a concise live-conditions welcome card to the WG1200 480x480 screen via display_show_card (keep title <= 28 chars, body <= 220 chars).`;
+                } else if (ocConnected && ocNodeId) {
+                    promptEl.textContent =
+`My WeatherXM WG1200 ("${devName}", ${fwVer}, ${stationStr}) is online at http://${host} and paired as OpenClaw node ${ocNodeId}.
+1. Read http://${host}/SKILL.md for its 12 commands, 480x480 display/touch specs, and push events.
+2. Verify the link with weather.read (or GET http://${host}/api/v1/observations) and summarize current conditions.`;
+                } else {
+                    promptEl.textContent =
+`I have a WeatherXM WG1200 ("${devName}", ${fwVer}, ${stationStr}) on my LAN at http://${host}.
+1. Read http://${host}/SKILL.md first (live telemetry, 480x480 display/touch/buzzer API, and OpenClaw node pairing).
+2. If you are OpenClaw, pair it as a native node following Section 2 of /SKILL.md (including device + node approval if prompted on ws://).
+3. Send a short welcome card to the WG1200 screen once connected.`;
+                }
             }
 
             const ocCliEl = document.getElementById('ai-oc-cli-snippet');
             if (ocCliEl) {
                 ocCliEl.textContent =
-`# 1. Allowlist WG1200 hardware commands on your OpenClaw Gateway:
-openclaw config set gateway.nodes.commands.allow '["system.info","weather.read","weather.history","buzzer.play","display.draw_image","display.show_card","display.ask_touch","display.ask_status","display.clear","lan.discover","lan.fetch","lan.camera_snapshot"]'
+`# 1. Allowlist WG1200's 12 commands & restart OpenClaw Gateway:
+openclaw config set gateway.nodes.commands.allow '[
+  "system.info","weather.read","weather.history","buzzer.play",
+  "display.draw_image","display.show_card","display.ask_touch",
+  "display.ask_status","display.clear","lan.discover",
+  "lan.fetch","lan.camera_snapshot"
+]' --strict-json
+openclaw gateway restart
 
-# 2. Point this WG1200 at your OpenClaw Gateway WS endpoint:
+# 2. Generate a setup code & push to this WG1200 (root ws:// URL):
+SETUP_CODE=$(openclaw qr --url ws://<OPENCLAW_HOST_IP>:18789 --setup-code-only)
 curl -sS -X POST http://${host}/api/v1/ai/config \\
   -H "Content-Type: application/json" \\
-  -d '{"openclaw_enabled":true,"openclaw_uri":"ws://<OPENCLAW_HOST_IP>:18789/ws/node"}'
+  -d "{\\"openclaw_enabled\\":true,\\"setup_code\\":\\"$SETUP_CODE\\"}"
 
-# 3. Approve the WG1200 Ed25519 node request on your OpenClaw host:
-openclaw devices list
-openclaw devices approve <requestId>`;
-            }
-
-            const mcpEl = document.getElementById('ai-mcp-json-snippet');
-            if (mcpEl) {
-                const pairCode = (aiData.status && aiData.status.cloud_pairing_code) ? aiData.status.cloud_pairing_code : '<6-DIGIT-CODE>';
-                mcpEl.textContent =
-`{
-  "mcpServers": {
-    "weatherxm-wg1200": {
-      "url": "https://esp.weatherxm.com/mcp",
-      "headers": {
-        "X-WXM-Gateway-Id": "${gwId}",
-        "Authorization": "Bearer <YOUR_BOUND_MCP_TOKEN_FROM_CODE_${pairCode}>"
-      }
-    }
-  }
-}`;
+# 3. Approve pending device & node requests (needed on plaintext ws://):
+openclaw devices list --json       # then: openclaw devices approve <reqId>
+openclaw nodes pending --json      # then: openclaw nodes approve <reqId>
+openclaw nodes status --json`;
             }
 
             const haEl = document.getElementById('ai-ha-yaml-snippet');
@@ -9160,35 +10439,43 @@ openclaw devices approve <requestId>`;
                 const u = window.g_units || { temp: 'C', wind: 'm/s', precip: 'mm', press: 'hPa' };
                 const tUnit = u.temp.startsWith('°') ? u.temp : ('°' + u.temp);
                 haEl.textContent =
-`# WeatherXM WG1200 (${devName}) — Local Polling + 480x480 Display & Buzzer Services
+`# WeatherXM WG1200 (${devName}) — Local Polling + 480x480 Display & Buzzer
 rest:
   - resource: "http://${host}/api/v1/observations"
     scan_interval: 20
     sensor:
       - name: "WG1200 Temperature"
-        value_template: "{{ value_json.temperature }}"
+        value_template: "{{ value_json.temp }}"
+        availability: "{{ value_json.has_weather }}"
         unit_of_measurement: "${tUnit}"
         device_class: temperature
         state_class: measurement
       - name: "WG1200 Humidity"
         value_template: "{{ value_json.humidity }}"
+        availability: "{{ value_json.has_weather }}"
         unit_of_measurement: "%"
         device_class: humidity
         state_class: measurement
       - name: "WG1200 Wind Speed"
         value_template: "{{ value_json.wind_speed }}"
+        availability: "{{ value_json.has_weather }}"
         unit_of_measurement: "${u.wind}"
+        device_class: wind_speed
         state_class: measurement
       - name: "WG1200 Wind Gust"
         value_template: "{{ value_json.wind_gust }}"
+        availability: "{{ value_json.has_weather }}"
         unit_of_measurement: "${u.wind}"
+        device_class: wind_speed
         state_class: measurement
       - name: "WG1200 Rain Rate"
         value_template: "{{ value_json.precip_rate }}"
+        availability: "{{ value_json.has_weather }}"
         unit_of_measurement: "${u.precip}/h"
         state_class: measurement
       - name: "WG1200 Pressure"
         value_template: "{{ value_json.pressure }}"
+        availability: "{{ value_json.has_weather and (value_json.pressure | float(0)) > 0 }}"
         unit_of_measurement: "${u.press}"
         device_class: atmospheric_pressure
         state_class: measurement
@@ -9198,68 +10485,360 @@ rest_command:
     url: "http://${host}/api/v1/display/card"
     method: POST
     content_type: "application/json"
-    payload: '{"title":"{{ title }}","body":"{{ body }}","level":"{{ level | default(\\"info\\") }}","beep":"{{ beep | default(\\"chime\\") }}","ttl_s":{{ ttl_s | default(45) }}}'
+    payload: '{"title":"{{ title }}","body":"{{ body }}","level":"{{ level | default("info") }}","beep":"{{ beep | default("chime") }}","ttl_s":{{ ttl_s | default(45) }}}'
   wg1200_ask:
     url: "http://${host}/api/v1/display/ask"
     method: POST
     content_type: "application/json"
-    payload: '{"title":"Home Assistant","prompt":"{{ prompt }}","options":{{ options | tojson }},"ttl_s":60}'
+    payload: '{"title":"Home Assistant","prompt":"{{ prompt }}","options":{{ options | to_json }},"ttl_s":60}'
   wg1200_buzzer:
     url: "http://${host}/api/v1/buzzer"
     method: POST
     content_type: "application/json"
-    payload: '{"pattern":"{{ pattern | default(\\"chime\\") }}"}'
+    payload: '{"pattern":"{{ pattern | default("chime") }}"}'
   wg1200_clear:
     url: "http://${host}/api/v1/display/clear"
     method: POST`;
             }
         }
 
-        function updateTestbenchPreview(mode) {
-            const badgeEl = document.getElementById('tb-preview-badge');
-            const titleEl = document.getElementById('tb-preview-title');
-            const bodyEl = document.getElementById('tb-preview-body');
-            const btnsEl = document.getElementById('tb-preview-buttons');
-            const footEl = document.getElementById('tb-preview-footer');
-            if (!badgeEl || !titleEl || !bodyEl || !btnsEl) return;
+        // ---- Testbench Part 1: Test Live AI Integration -----------------------------------------
+        // Chips only fill the textarea (zero network). Only "Send test to OpenClaw (LAN)" talks to the
+        // gateway; Cloud assistants cannot be pushed to, so their button only copies the prompt.
+        const TB_AI_PROMPTS = {
+            nowcast: 'Use my WeatherXM WG1200. Read the live station weather now. If a sky camera snapshot is available, look at it too. Give me a nowcast for the next 1–2 hours based only on this data, then push it to the WG1200 display as one concise card (480×480): short title, max 3 lines, one clear takeaway. Say if the sky photo was used.',
+            wind: 'Use my WG1200. Read live wind speed, gusts and direction. Tell me if it\'s getting stronger or calmer in the next hour and push a one-card verdict to the display. Beep the buzzer only if gusts look hazardous.',
+            ask: 'Use my WG1200. Read the live weather, then ask me one touch question on the display (2–3 options) about my plans in the next hours. After I tap, push a tailored nowcast card.'
+        };
+        const TB_AI_PROMPT_MAX_BYTES = 1024; // matches api_ai_quick_action_handler
+        let g_tbAiPromptId = 'nowcast';
+        let g_tbAiOpenClawLive = false;
+        let g_tbAiSending = false;
 
-            if (mode === 'ask') {
-                const prompt = (document.getElementById('tb-ask-prompt')?.value || 'Touch question').trim();
-                const rawOpts = (document.getElementById('tb-ask-options')?.value || 'Yes, No').split(',').map(s => s.trim()).filter(Boolean).slice(0, 4);
-                badgeEl.textContent = 'TOUCH PROMPT';
-                badgeEl.style.background = 'rgba(0, 245, 160, 0.18)';
-                badgeEl.style.color = '#00f5a0';
-                titleEl.textContent = 'Agent Question';
-                bodyEl.textContent = prompt;
-                btnsEl.innerHTML = '';
-                (rawOpts.length ? rawOpts : ['Yes', 'No']).forEach(opt => {
-                    const chip = document.createElement('span');
-                    chip.textContent = opt;
-                    chip.style.cssText = 'flex:1 1 auto;text-align:center;font-size:0.68rem;font-weight:700;padding:0.28rem 0.45rem;border-radius:6px;background:rgba(0,210,255,0.16);border:1px solid rgba(0,210,255,0.4);color:#00d2ff;';
-                    btnsEl.appendChild(chip);
-                });
-                if (footEl) footEl.innerHTML = '<span>WG1200 Touch Input</span><span>Tap button on LCD</span>';
-            } else {
-                const title = (document.getElementById('tb-card-title')?.value || 'Alert').trim();
-                const body = (document.getElementById('tb-card-body')?.value || '').trim();
-                const level = document.getElementById('tb-card-level')?.value || 'info';
-                const ttl = document.getElementById('tb-card-ttl')?.value || '45';
-                const palette = {
-                    info: { bg: 'rgba(56, 189, 248, 0.2)', fg: '#38bdf8' },
-                    success: { bg: 'rgba(16, 185, 129, 0.2)', fg: '#10b981' },
-                    warning: { bg: 'rgba(245, 158, 11, 0.22)', fg: '#f59e0b' },
-                    critical: { bg: 'rgba(239, 68, 68, 0.24)', fg: '#ef4444' }
-                };
-                const p = palette[level] || palette.info;
-                badgeEl.textContent = level.toUpperCase();
-                badgeEl.style.background = p.bg;
-                badgeEl.style.color = p.fg;
-                titleEl.textContent = title || 'Untitled Card';
-                bodyEl.textContent = body || '(Empty body)';
-                btnsEl.innerHTML = '';
-                if (footEl) footEl.innerHTML = `<span>TTL: ${ttl}s</span><span>Tap screen to dismiss</span>`;
+        function tbAiSetStatus(text, isErr) {
+            const el = document.getElementById('tb-ai-status');
+            if (!el) return;
+            el.style.color = isErr ? '#ff6b6b' : '#00f5a0';
+            el.textContent = text;
+        }
+
+        function tbAiSelectPrompt(id) {
+            if (!TB_AI_PROMPTS[id]) return;
+            g_tbAiPromptId = id;
+            document.querySelectorAll('#tb-ai-chips .tb-ex-chip').forEach(chip => {
+                const on = chip.dataset.prompt === id;
+                chip.classList.toggle('active', on);
+                chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            const ta = document.getElementById('tb-ai-prompt');
+            if (ta) ta.value = TB_AI_PROMPTS[id];
+            tbAiSetStatus('', false);
+        }
+
+        function tbAiResetPrompt() {
+            tbAiSelectPrompt(g_tbAiPromptId);
+        }
+
+        function tbAiApplyState(data) {
+            const st = data.status || {};
+            const cfg = data.config || {};
+            const oc = !!(data.openclaw_connected || st.openclaw_connected);
+            const cloudN = Array.isArray(data.cloud_clients) ? data.cloud_clients.length : 0;
+            const cloud = cloudN > 0 || !!data.cloud_paired;
+            const cam = !!(cfg.lan_bridge_enabled && cfg.default_camera_url);
+            g_tbAiOpenClawLive = oc;
+
+            const connPill = document.getElementById('tb-ai-conn-pill');
+            if (connPill) {
+                connPill.className = 'tb-pill' + (oc ? ' ok' : (cloud ? ' cloud' : ''));
+                connPill.textContent = oc ? '● OpenClaw (LAN) live · 1-click push'
+                    : (cloudN > 0 ? ('● ' + cloudN + (cloudN === 1 ? ' Cloud assistant' : ' Cloud assistants') + ' paired · paste the prompt')
+                        : (cloud ? '● Cloud paired · paste the prompt' : '○ No AI connected'));
+            }
+            const camPill = document.getElementById('tb-ai-cam-pill');
+            if (camPill) {
+                camPill.className = 'tb-pill' + (cam ? ' ok' : '');
+                camPill.textContent = cam ? 'Sky Cam: On' : 'Sky Cam: Off (weather data only)';
+            }
+            const primary = document.getElementById('tb-ai-primary-btn');
+            if (primary) {
+                primary.disabled = !oc || g_tbAiSending;
+                primary.title = oc ? '' : 'OpenClaw LAN is offline';
             }
         }
+
+        function tbAiCopyPrompt() {
+            const ta = document.getElementById('tb-ai-prompt');
+            const text = ta ? ta.value.trim() : '';
+            if (!text) { tbAiSetStatus('Prompt is empty — pick a chip or press Reset.', true); return; }
+            const done = () => tbAiSetStatus('Copied ✓ — paste it in Claude, Grok or Muse.', false);
+            const fallback = () => {
+                try {
+                    ta.focus();
+                    ta.select();
+                    if (document.execCommand('copy')) done();
+                    else tbAiSetStatus('Copy blocked by the browser — select the prompt and copy it manually.', true);
+                } catch (e) {
+                    tbAiSetStatus('Copy blocked by the browser — select the prompt and copy it manually.', true);
+                }
+            };
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(done).catch(fallback);
+            } else {
+                fallback();
+            }
+        }
+
+        function tbAiPrimaryAction() {
+            if (!g_tbAiOpenClawLive) { tbAiSetStatus('OpenClaw LAN is offline', true); return; }
+            const ta = document.getElementById('tb-ai-prompt');
+            const btn = document.getElementById('tb-ai-primary-btn');
+            const prompt = ta ? ta.value.trim() : '';
+            if (!prompt) { tbAiSetStatus('Prompt is empty — pick a chip or press Reset.', true); return; }
+            if (new TextEncoder().encode(prompt).length > TB_AI_PROMPT_MAX_BYTES) {
+                tbAiSetStatus('Prompt is too long — keep it under ' + TB_AI_PROMPT_MAX_BYTES + ' bytes.', true);
+                return;
+            }
+            g_tbAiSending = true;
+            if (btn) btn.disabled = true;
+            tbAiSetStatus('Sending…', false);
+            fetch('/api/v1/ai/quick_action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'nowcast', prompt: prompt })
+            })
+                .then(res => res.json().then(data => ({ status: res.status, data: data })))
+                .then(r => {
+                    if (r.status >= 200 && r.status < 300 && r.data && r.data.ok) {
+                        tbAiSetStatus('Sent ✓ — OpenClaw agent waking… watch your 480×480 display for the response.', false);
+                    } else {
+                        tbAiSetStatus('Send failed: ' + ((r.data && r.data.error) || ('HTTP ' + r.status)), true);
+                    }
+                })
+                .catch(err => tbAiSetStatus('Send failed: ' + err.message, true))
+                .finally(() => {
+                    g_tbAiSending = false;
+                    if (btn) btn.disabled = !g_tbAiOpenClawLive;
+                });
+        }
+
+        tbAiSelectPrompt('nowcast');
+
+        // ---- Display Testbench: examples + true-scale LCD preview -------------------------------
+        // Geometry and colours below mirror AiAppliance::action_display_show_card / action_display_ask
+        // (main/ws/ai_appliance.cpp) in real 480x480 LCD pixels; the stage is scaled to fit the frame.
+        let g_tbPreviewMode = 'card';
+        const TB_EXAMPLE_MSG = 'Loaded example — click Send to LCD or Ask & Wait to test on your WG1200.';
+        const TB_CARD_PALETTE = {
+            info: { accent: '#38BDF8', pillBg: '#0A2F3C', pillBorder: '#0B6F86' },
+            success: { accent: '#00F5A0', pillBg: '#0D3A31', pillBorder: '#0B7A58' },
+            warning: { accent: '#FFB74D', pillBg: '#3A2F22', pillBorder: '#7A5A30' },
+            critical: { accent: '#FF5252', pillBg: '#3A1F25', pillBorder: '#7A3038' }
+        };
+        const TB_ASK_BTN = [
+            { bg: '#00D5FF', fg: '#0B0F19', bd: '#00D5FF' },
+            { bg: '#16242F', fg: '#E6EDF3', bd: '#243540' },
+            { bg: '#0D3A31', fg: '#00F5A0', bd: '#0B7A58' },
+            { bg: '#3A2F22', fg: '#FFB74D', bd: '#7A5A30' }
+        ];
+
+        function tbEl(tag, cls, text) {
+            const el = document.createElement(tag);
+            if (cls) el.className = cls;
+            if (text !== undefined && text !== null) el.textContent = text;
+            return el;
+        }
+
+        function tbVal(id, fallback) {
+            const el = document.getElementById(id);
+            return el ? String(el.value) : fallback;
+        }
+
+        function tbLiveText(id) {
+            const el = document.getElementById(id);
+            const t = el ? (el.textContent || '').trim() : '';
+            return (t && t !== '-') ? t : '--';
+        }
+
+        function tbAskOptions() {
+            const opts = tbVal('tb-ask-options', 'Yes, No').split(',').map(s => s.trim()).filter(Boolean).slice(0, 4);
+            return opts.length ? opts : ['Yes', 'No'];
+        }
+
+        function tbBuildHome(stage, note) {
+            const home = tbEl('div', 'lcd-home');
+            const top = tbEl('div', 'lcd-home-top');
+            top.appendChild(tbEl('span', '', 'WeatherXM WG1200'));
+            top.appendChild(tbEl('span', '', 'Live'));
+            home.appendChild(top);
+            home.appendChild(tbEl('div', 'lcd-home-temp', tbLiveText('w-temp')));
+            home.appendChild(tbEl('div', 'lcd-home-cap', 'Feels like ' + tbLiveText('w-feels-like')));
+            const row = tbEl('div', 'lcd-home-row');
+            [['Humidity', 'w-humidity'], ['Wind', 'w-wind-speed']].forEach(([label, id]) => {
+                const tile = tbEl('div', 'lcd-home-tile');
+                tile.appendChild(tbEl('small', '', label));
+                tile.appendChild(tbEl('b', 'lcd-ell', tbLiveText(id)));
+                row.appendChild(tile);
+            });
+            home.appendChild(row);
+            if (note) home.appendChild(tbEl('div', 'lcd-home-note', note));
+            stage.appendChild(home);
+        }
+
+        function tbFooterChips(footEl, chips) {
+            if (!footEl) return;
+            footEl.textContent = '';
+            chips.forEach(text => {
+                const chip = tbEl('span', '', text);
+                chip.style.cssText = 'padding:0.1rem 0.45rem;border:1px solid var(--card-border);border-radius:999px;';
+                footEl.appendChild(chip);
+            });
+        }
+
+        function renderLcdPreview(mode) {
+            if (mode === 'card' || mode === 'ask' || mode === 'home') g_tbPreviewMode = mode;
+            mode = g_tbPreviewMode;
+            const wrap = document.getElementById('tb-lcd-wrap');
+            const stage = document.getElementById('tb-lcd-stage');
+            const footEl = document.getElementById('tb-preview-footer');
+            if (!wrap || !stage) return;
+            const w = wrap.clientWidth;
+            stage.style.transform = 'scale(' + ((w > 0 ? w : 288) / 480) + ')';
+            stage.textContent = '';
+            stage.dataset.mode = mode;
+
+            if (mode === 'ask') {
+                const opts = tbAskOptions();
+                const four = opts.length === 4;
+                const ask = tbEl('div', 'lcd-ask');
+                ask.appendChild(tbEl('div', 'lcd-ask-badge', 'AI ACTION REQUIRED'));
+                ask.appendChild(tbEl('div', 'lcd-ask-title lcd-ell', 'Agent Question'));
+                const box = tbEl('div', 'lcd-ask-box', tbVal('tb-ask-prompt', '').trim() || 'Confirm action?');
+                box.style.height = (four ? 186 : 226) + 'px';
+                ask.appendChild(box);
+                const row = tbEl('div', 'lcd-ask-row' + (four ? ' grid4' : ''));
+                row.style.height = (four ? 136 : 96) + 'px';
+                const btnW = four ? 214 : Math.floor((440 - (opts.length - 1) * 12) / opts.length);
+                opts.forEach((opt, i) => {
+                    const c = TB_ASK_BTN[i % 4];
+                    const btn = tbEl('div', 'lcd-ask-btn', opt);
+                    btn.style.cssText = 'width:' + btnW + 'px;height:' + (four ? 62 : 84) + 'px;font-size:' + (four ? 18 : 20) + 'px;background:' + c.bg + ';color:' + c.fg + ';border-color:' + c.bd + ';';
+                    row.appendChild(btn);
+                });
+                ask.appendChild(row);
+                stage.appendChild(ask);
+                tbFooterChips(footEl, ['Full-screen touch question', opts.length + ' buttons — tap one on the LCD to answer']);
+            } else if (mode === 'home') {
+                tbBuildHome(stage, 'Overlay cleared — live weather home');
+                tbFooterChips(footEl, ['Weather home (simplified)', 'Live: ' + tbLiveText('w-temp') + ' · ' + tbLiveText('w-humidity') + ' · ' + tbLiveText('w-wind-speed')]);
+            } else {
+                const level = tbVal('tb-card-level', 'info');
+                const p = TB_CARD_PALETTE[level] || TB_CARD_PALETTE.info;
+                tbBuildHome(stage, '');
+                stage.appendChild(tbEl('div', 'lcd-home-dim'));
+                const card = tbEl('div', 'lcd-card');
+                card.style.borderColor = p.pillBorder;
+                const bar = tbEl('div', 'lcd-card-bar');
+                bar.style.background = p.accent;
+                card.appendChild(bar);
+                const pill = tbEl('div', 'lcd-card-pill', level.toUpperCase());
+                pill.id = 'tb-preview-badge';
+                pill.style.cssText = 'background:' + p.pillBg + ';border-color:' + p.pillBorder + ';color:' + p.accent + ';';
+                card.appendChild(pill);
+                const title = tbEl('div', 'lcd-card-title lcd-ell', tbVal('tb-card-title', '').trim() || 'WG1200 Alert');
+                title.id = 'tb-preview-title';
+                card.appendChild(title);
+                card.appendChild(tbEl('div', 'lcd-card-div'));
+                const body = tbEl('div', 'lcd-card-body', tbVal('tb-card-body', '').trim());
+                body.id = 'tb-preview-body';
+                card.appendChild(body);
+                card.appendChild(tbEl('div', 'lcd-card-btn', 'Dismiss'));
+                stage.appendChild(card);
+                const ttl = parseInt(tbVal('tb-card-ttl', '45'), 10) || 45;
+                tbFooterChips(footEl, ['Auto-dismiss after ' + ttl + 's', 'Buzzer: ' + tbVal('tb-card-beep', 'none')]);
+            }
+        }
+
+        // Kept for existing callers (switchTab, send handlers).
+        function updateTestbenchPreview(mode) { renderLcdPreview(mode); }
+
+        function tbSetActiveExample(id) {
+            document.querySelectorAll('#tb-examples .tb-ex-chip').forEach(chip => {
+                chip.classList.toggle('active', !!id && chip.dataset.ex === id);
+            });
+        }
+
+        function tbSetHints(opts) {
+            const chime = document.getElementById('tb-chime-indicator');
+            const clearBtn = document.getElementById('tb-clear-lcd-btn');
+            const soundBtn = document.getElementById('tb-test-sound-btn');
+            if (chime) {
+                chime.style.display = opts && opts.chime ? 'block' : 'none';
+                if (opts && opts.chime) {
+                    chime.classList.remove('tb-flash');
+                    void chime.offsetWidth;
+                    chime.classList.add('tb-flash');
+                }
+            }
+            if (clearBtn) clearBtn.classList.toggle('tb-hl', !!(opts && opts.clear));
+            if (soundBtn) soundBtn.classList.toggle('tb-hl', !!(opts && opts.chime));
+        }
+
+        // Live sync: any edit (or focus) in the Card / Ask composer re-renders the preview locally.
+        function tbLiveSync(mode, edited) {
+            if (edited) {
+                tbSetActiveExample(null);
+                tbSetHints(null);
+            } else if (g_tbPreviewMode === mode) {
+                return;
+            } else {
+                tbSetHints(null);
+            }
+            renderLcdPreview(mode);
+        }
+
+        // Examples only fill the form and the local preview. They never talk to the gateway.
+        function loadTestbenchExample(id) {
+            const setVal = (elId, v) => { const el = document.getElementById(elId); if (el) el.value = v; };
+            const stMsg = document.getElementById('tb-status-msg');
+            let msg = TB_EXAMPLE_MSG;
+            tbSetActiveExample(id);
+            tbSetHints(null);
+            if (id === 'forecast' || id === 'gust') {
+                const ex = id === 'forecast'
+                    ? { title: "Today's Forecast", body: 'Sunny, 24°C high. Light NW wind, no rain expected.', level: 'info', beep: 'chime' }
+                    : { title: 'Gust Alert', body: 'Wind gusts rising on rooftop sensor. Patio umbrella check advised.', level: 'warning', beep: 'alert' };
+                setVal('tb-card-title', ex.title);
+                setVal('tb-card-body', ex.body);
+                setVal('tb-card-level', ex.level);
+                setVal('tb-card-beep', ex.beep);
+                setVal('tb-card-ttl', '45');
+                renderLcdPreview('card');
+            } else if (id === 'ask') {
+                setVal('tb-ask-prompt', 'Sky cam shows dark clouds. Close the patio awning?');
+                setVal('tb-ask-options', 'Close Now, Wait 30m, Ignore');
+                renderLcdPreview('ask');
+            } else if (id === 'chime') {
+                setVal('tb-card-beep', 'chime');
+                renderLcdPreview('home');
+                tbSetHints({ chime: true });
+                msg = 'Loaded example — click ▶ Test Sound to hear the chime on your WG1200 (audio only, screen stays on weather home).';
+            } else if (id === 'clear') {
+                renderLcdPreview('home');
+                tbSetHints({ clear: true });
+                msg = 'Loaded example — click Clear LCD to remove any overlay and return your WG1200 to the weather home.';
+            }
+            if (stMsg) {
+                stMsg.style.color = 'var(--text-muted)';
+                stMsg.textContent = msg;
+            }
+        }
+
+        window.addEventListener('resize', () => { renderLcdPreview(); });
+        setInterval(() => {
+            const page = document.getElementById('page-ai');
+            if (g_tbPreviewMode !== 'ask' && page && page.style.display !== 'none') renderLcdPreview();
+        }, 5000);
 
         function sendTestbenchCard() {
             updateTestbenchPreview('card');
@@ -9276,7 +10855,7 @@ rest_command:
             fetch('/api/v1/display/card', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ title, body, level, beep, ttl_s })
+                body: JSON.stringify({ title, body, level, badge: level.toUpperCase(), beep, ttl_s })
             })
                 .then(res => res.json())
                 .then(data => {
@@ -9388,7 +10967,7 @@ rest_command:
             fetch('/api/v1/lan/camera_snapshot', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url, title: 'LAN Camera', ttl_s: 45 })
+                body: JSON.stringify({ url, title: 'LAN Camera', ttl_s: 45, draw_on_screen: true, return_b64: false })
             })
                 .then(res => res.json())
                 .then(data => {
@@ -9540,10 +11119,11 @@ rest_command:
             ctx.rect(left, top, width, bandH + 2 * pxRatio);
             ctx.clip();
 
+            const pal = getWxChartPalette();
             // Subtle ribbon backdrop & bottom divider
-            ctx.fillStyle = "rgba(168, 85, 247, 0.08)";
+            ctx.fillStyle = pal.dirRibbonBg;
             ctx.fillRect(left, top, width, bandH);
-            ctx.strokeStyle = "rgba(168, 85, 247, 0.24)";
+            ctx.strokeStyle = pal.dirRibbonBorder;
             ctx.lineWidth = Math.max(1, 0.8 * pxRatio);
             ctx.beginPath();
             ctx.moveTo(left, top + bandH);
@@ -9577,8 +11157,8 @@ rest_command:
 
             // Small badge on far left of ribbon indicating bucket window
             const stepLabel = stepSec >= 3600 ? `${stepSec / 3600}H` : `${stepSec / 60}M`;
-            ctx.font = `700 ${Math.round(8.5 * pxRatio)}px -apple-system, BlinkMacSystemFont, sans-serif`;
-            ctx.fillStyle = "rgba(216, 180, 254, 0.72)";
+            ctx.font = `700 ${Math.round(8.5 * pxRatio)}px Manrope, -apple-system, BlinkMacSystemFont, sans-serif`;
+            ctx.fillStyle = pal.dirRibbonLabel;
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
             ctx.fillText(stepLabel, left + 5 * pxRatio, top + bandH * 0.5);
@@ -9629,8 +11209,8 @@ rest_command:
                 ctx.rotate(angleRad);
 
                 const alpha = avgSpd < 0.2 ? 0.55 : Math.min(1.0, 0.72 + (avgSpd / 12.0) * 0.28);
-                ctx.strokeStyle = `rgba(216, 180, 254, ${alpha.toFixed(2)})`;
-                ctx.fillStyle = `rgba(216, 180, 254, ${alpha.toFixed(2)})`;
+                ctx.strokeStyle = `rgba(${pal.dirArrowRgb}, ${alpha.toFixed(2)})`;
+                ctx.fillStyle = `rgba(${pal.dirArrowRgb}, ${alpha.toFixed(2)})`;
                 ctx.lineWidth = 1.65 * pxRatio;
                 ctx.lineCap = "round";
                 ctx.lineJoin = "round";
@@ -9651,8 +11231,8 @@ rest_command:
                 ctx.restore();
 
                 // Cardinal label below arrow
-                ctx.font = `700 ${Math.round(9 * pxRatio)}px -apple-system, BlinkMacSystemFont, sans-serif`;
-                ctx.fillStyle = avgSpd >= 3.0 ? "#f3e8ff" : "#d8b4fe";
+                ctx.font = `700 ${Math.round(9 * pxRatio)}px Manrope, -apple-system, BlinkMacSystemFont, sans-serif`;
+                ctx.fillStyle = avgSpd >= 3.0 ? pal.dirCardinalHi : pal.dirCardinalLo;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
                 ctx.fillText(cardinal, cx, top + 25.5 * pxRatio);
@@ -9921,38 +11501,39 @@ rest_command:
             const wetMinutes = wetIntervals * 5;
             const wetTimeStr = wetMinutes >= 60 ? `${Math.floor(wetMinutes / 60)}h ${wetMinutes % 60}m` : `${wetMinutes}m`;
 
+            const pal = getWxChartPalette();
             const pill = (color, label, text) =>
                 `<span class="hist-stat-pill"><span class="dot" style="background:${color};"></span>${label}: <strong>${text}</strong></span>`;
 
             const tempBadges = [
-                stTemp ? pill("#ff3b30", "Temp", `${stTemp.min}° / ${stTemp.avg}° / ${stTemp.max}°${uTemp}`) : "",
-                stFeels ? pill("#ff9f0a", "Feels", `${stFeels.min}°–${stFeels.max}°${uTemp}`) : "",
-                stHum ? pill("#34c759", "Hum", `${stHum.min}% / ${stHum.avg}% / ${stHum.max}%`) : ""
+                stTemp ? pill(pal.temp, "Temp", `${stTemp.min}° / ${stTemp.avg}° / ${stTemp.max}°${uTemp}`) : "",
+                stFeels ? pill(pal.feels, "Feels", `${stFeels.min}°–${stFeels.max}°${uTemp}`) : "",
+                stHum ? pill(pal.hum, "Hum", `${stHum.min}% / ${stHum.avg}% / ${stHum.max}%`) : ""
             ].join("");
 
             const windArrowDeg = stDir ? ((stDir.deg + 180) % 360) : 0;
             const windBadges = [
-                stWind ? pill("#00e5ff", "Avg / Max", `${stWind.avg} / ${stWind.max} ${uWind}`) : "",
-                stGust ? pill("#ffd600", "Peak Gust", `${stGust.max} ${uWind}`) : "",
-                stDir ? pill("#c084fc", "Prevailing", `<span style="display:inline-block;transform:rotate(${windArrowDeg}deg);font-weight:700;">↑</span> ${stDir.cardinal} (${stDir.deg}°)`) : ""
+                stWind ? pill(pal.wind, "Avg / Max", `${stWind.avg} / ${stWind.max} ${uWind}`) : "",
+                stGust ? pill(pal.gust, "Peak Gust", `${stGust.max} ${uWind}`) : "",
+                stDir ? pill(pal.dir, "Prevailing", `<span style="display:inline-block;transform:rotate(${windArrowDeg}deg);font-weight:700;">↑</span> ${stDir.cardinal} (${stDir.deg}°)`) : ""
             ].join("");
 
             const envBadges = [
-                stPress ? pill("#af52de", "Press", `${stPress.min}–${stPress.max} ${uPress}${pressTrendStr}`) : "",
-                stSolar ? pill("#ff9100", "Solar Peak / Avg", `${stSolar.max} / ${stSolar.avg} W/m²`) : "",
-                stDew ? pill("#38bdf8", "Dew Pt", `${stDew.min}° / ${stDew.avg}° / ${stDew.max}°${uTemp}`) : ""
+                stPress ? pill(pal.press, "Press", `${stPress.min}–${stPress.max} ${uPress}${pressTrendStr}`) : "",
+                stSolar ? pill(pal.solar, "Solar Peak / Avg", `${stSolar.max} / ${stSolar.avg} W/m²`) : "",
+                stDew ? pill(pal.dew, "Dew Pt", `${stDew.min}° / ${stDew.avg}° / ${stDew.max}°${uTemp}`) : ""
             ].join("");
 
             const precipBadges = [
-                pill("#00d2ff", "24h Total", `${totalRain} ${uPrecip}`),
-                stRate ? pill("#0088ff", "Peak Rate", `${stRate.max} ${uPrecip}/h`) : "",
-                pill("#64748b", "Wet Time", wetTimeStr)
+                pill(pal.precipCml, "24h Total", `${totalRain} ${uPrecip}`),
+                stRate ? pill(pal.precipRate, "Peak Rate", `${stRate.max} ${uPrecip}/h`) : "",
+                pill(pal.wetTime, "Wet Time", wetTimeStr)
             ].join("");
 
             const container = document.getElementById('history-container');
             container.innerHTML = `
                 <div class="grid-charts">
-                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.15rem; backdrop-filter: var(--glass-blur);">
+                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); box-shadow: var(--card-shadow); border-radius: 12px; padding: 1.15rem;">
                         <div class="hist-card-header">
                             <div class="hist-card-title-row">
                                 <h3>Temperature, Feels Like &amp; Humidity</h3>
@@ -9961,7 +11542,7 @@ rest_command:
                         </div>
                         <div id="chart-hist-temp" style="width: 100%;"></div>
                     </div>
-                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.15rem; backdrop-filter: var(--glass-blur);">
+                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); box-shadow: var(--card-shadow); border-radius: 12px; padding: 1.15rem;">
                         <div class="hist-card-header">
                             <div class="hist-card-title-row">
                                 <h3>Wind Trends &amp; Hourly Prevailing Direction</h3>
@@ -9970,7 +11551,7 @@ rest_command:
                         </div>
                         <div id="chart-hist-wind" style="width: 100%;"></div>
                     </div>
-                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.15rem; backdrop-filter: var(--glass-blur);">
+                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); box-shadow: var(--card-shadow); border-radius: 12px; padding: 1.15rem;">
                         <div class="hist-card-header">
                             <div class="hist-card-title-row">
                                 <h3>Atmospheric, Solar &amp; Dew Point</h3>
@@ -9979,7 +11560,7 @@ rest_command:
                         </div>
                         <div id="chart-hist-env" style="width: 100%;"></div>
                     </div>
-                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.15rem; backdrop-filter: var(--glass-blur);">
+                    <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); box-shadow: var(--card-shadow); border-radius: 12px; padding: 1.15rem;">
                         <div class="hist-card-header">
                             <div class="hist-card-title-row">
                                 <h3>Precipitation (Rate &amp; Cumulative)</h3>
@@ -10033,23 +11614,23 @@ rest_command:
                     y2: { range: [0, 100] }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Temp / Feels °${uTemp}`, stroke: "#ff3b30", size: 48, grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { scale: "y2", label: "Hum %", stroke: "#34c759", size: 44, side: 1, grid: { show: false } }
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Temp / Feels °${uTemp}`, stroke: pal.temp, size: 48, grid: { stroke: pal.grid } },
+                    { scale: "y2", label: "Hum %", stroke: pal.hum, size: 44, side: 1, grid: { show: false } }
                 ],
                 series: [
                     timeSeriesCfg,
                     {
                         label: "Temp",
-                        stroke: "#ff3b30",
-                        fill: "rgba(255, 59, 48, 0.07)",
+                        stroke: pal.temp,
+                        fill: pal.tempFill,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(1) + `°${uTemp}`
                     },
                     {
                         label: "Feels",
-                        stroke: "#ff9f0a",
+                        stroke: pal.feels,
                         dash: [5, 3],
                         width: 1.75,
                         points: { show: false },
@@ -10058,7 +11639,7 @@ rest_command:
                     {
                         scale: "y2",
                         label: "Hum",
-                        stroke: "#34c759",
+                        stroke: pal.hum,
                         width: 1.75,
                         points: { show: false },
                         value: (u, v) => v == null ? " -- " : Math.round(v) + "%"
@@ -10083,12 +11664,12 @@ rest_command:
                     y2: { range: [0, 360] }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Wind ${uWind}`, stroke: "#00e5ff", size: 48, grid: { stroke: "rgba(255,255,255,0.035)" } },
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Wind ${uWind}`, stroke: pal.wind, size: 48, grid: { stroke: pal.grid } },
                     {
                         scale: "y2",
                         label: "Dir",
-                        stroke: "#c084fc",
+                        stroke: pal.dir,
                         size: 44,
                         side: 1,
                         splits: () => [0, 90, 180, 270, 360],
@@ -10100,15 +11681,15 @@ rest_command:
                     timeSeriesCfg,
                     {
                         label: "Speed",
-                        stroke: "#00e5ff",
-                        fill: "rgba(0, 229, 255, 0.07)",
+                        stroke: pal.wind,
+                        fill: pal.windFill,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(windDec) + ` ${uWind}`
                     },
                     {
                         label: "Gust",
-                        stroke: "#ffd600",
+                        stroke: pal.gust,
                         width: 1.5,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(windDec) + ` ${uWind}`
@@ -10116,9 +11697,9 @@ rest_command:
                     {
                         scale: "y2",
                         label: "Dir",
-                        stroke: "#c084fc",
+                        stroke: pal.dir,
                         width: 0,
-                        points: { show: true, size: 3.2, fill: "rgba(192, 132, 252, 0.32)", stroke: "rgba(192, 132, 252, 0.45)" },
+                        points: { show: true, size: 3.2, fill: pal.dirPointFill, stroke: pal.dirPointStroke },
                         paths: () => null,
                         value: (u, v) => v == null ? "   --   " : `${Math.round(v)}° ${degToCardinal(v)}`
                     }
@@ -10159,15 +11740,15 @@ rest_command:
                     }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Pressure ${uPress}`, stroke: "#af52de", size: 52, grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { scale: "y2", label: "Solar W/m²", stroke: "#ff9100", size: 48, side: 1, grid: { show: false } }
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Pressure ${uPress}`, stroke: pal.press, size: 52, grid: { stroke: pal.grid } },
+                    { scale: "y2", label: "Solar W/m²", stroke: pal.solar, size: 48, side: 1, grid: { show: false } }
                 ],
                 series: [
                     timeSeriesCfg,
                     {
                         label: "Press",
-                        stroke: "#af52de",
+                        stroke: pal.press,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "   --   " : v.toFixed(pressDec) + ` ${uPress}`
@@ -10175,8 +11756,8 @@ rest_command:
                     {
                         scale: "y2",
                         label: "Solar",
-                        stroke: "#ff9100",
-                        fill: "rgba(255, 145, 0, 0.08)",
+                        stroke: pal.solar,
+                        fill: pal.solarFill,
                         width: 1.75,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : Math.round(v) + " W/m²"
@@ -10184,7 +11765,7 @@ rest_command:
                     {
                         scale: "y3",
                         label: "Dew Pt",
-                        stroke: "#38bdf8",
+                        stroke: pal.dew,
                         dash: [5, 3],
                         width: 1.75,
                         points: { show: false },
@@ -10218,15 +11799,15 @@ rest_command:
                     }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Rate ${uPrecip}/h`, stroke: "#0088ff", size: 48, grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { scale: "y2", label: `24h Rain ${uPrecip}`, stroke: "#00d2ff", size: 48, side: 1, grid: { show: false } }
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Rate ${uPrecip}/h`, stroke: pal.precipRate, size: 48, grid: { stroke: pal.grid } },
+                    { scale: "y2", label: `24h Rain ${uPrecip}`, stroke: pal.precipCml, size: 48, side: 1, grid: { show: false } }
                 ],
                 series: [
                     timeSeriesCfg,
                     {
                         label: "Rate",
-                        stroke: "#0088ff",
+                        stroke: pal.precipRate,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(precipRateDec) + ` ${uPrecip}/h`
@@ -10234,8 +11815,8 @@ rest_command:
                     {
                         scale: "y2",
                         label: "24h Rain",
-                        stroke: "#00d2ff",
-                        fill: "rgba(0, 210, 255, 0.08)",
+                        stroke: pal.precipCml,
+                        fill: pal.precipCmlFill,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(precipCmlDec) + ` ${uPrecip}`
@@ -10428,6 +12009,7 @@ rest_command:
                 convertArr(src.precip_rate, convertPrecipFromMm, precipDec)
             ];
 
+            const pal = getWxChartPalette();
             const opts = {
                 width: width,
                 height: 280,
@@ -10467,18 +12049,18 @@ rest_command:
                 },
                 axes: [
                     {
-                        stroke: "#8c9cb2",
-                        grid: { stroke: "rgba(255, 255, 255, 0.05)" }
+                        stroke: pal.axis,
+                        grid: { stroke: pal.grid }
                     },
                     {
                         label: `Temp °${uTemp}`,
-                        stroke: "#ff3b30",
-                        grid: { stroke: "rgba(255, 255, 255, 0.05)" }
+                        stroke: pal.temp,
+                        grid: { stroke: pal.grid }
                     },
                     {
                         scale: 'y2',
                         label: `Wind ${uWind}`,
-                        stroke: "#00e5ff",
+                        stroke: pal.wind,
                         side: 1,
                         grid: {
                             show: false,
@@ -10489,18 +12071,18 @@ rest_command:
                     {},
                     {
                         label: `Temp °${uTemp}`,
-                        stroke: "#ff3b30",
+                        stroke: pal.temp,
                         width: 2,
                     },
                     {
                         label: `Wind Speed ${uWind}`,
-                        stroke: "#00e5ff",
+                        stroke: pal.wind,
                         scale: 'y2',
                         width: 2,
                     },
                     {
                         label: "Wind dir °",
-                        stroke: "#00f5a0",
+                        stroke: pal.dir,
                         auto: false,
                         points: { show: false },
                         paths: (u, seriesIdx, fromIdx, toIdx) => {
@@ -10534,31 +12116,31 @@ rest_command:
                     },
                     {
                         label: `Wind Gust ${uWind}`,
-                        stroke: "#ffd600",
+                        stroke: pal.gust,
                         scale: 'y2',
                         width: 2,
                     },
                     {
                         label: "Humidity %",
-                        stroke: "#34c759",
+                        stroke: pal.hum,
                         scale: 'humidity',
                         width: 2,
                     },
                     {
                         label: `Pressure ${uPress}`,
-                        stroke: "#af52de",
+                        stroke: pal.press,
                         scale: 'pressure',
                         width: 2,
                     },
                     {
                         label: "Solar Rad W/m²",
-                        stroke: "#ff9100",
+                        stroke: pal.solar,
                         scale: 'solar_rad',
                         width: 2,
                     },
                     {
                         label: `Precip Rate ${uPrecip}/h`,
-                        stroke: "#0088ff",
+                        stroke: pal.precipRate,
                         scale: 'precip_rate',
                         width: 2,
                     }
@@ -10612,57 +12194,101 @@ rest_command:
 // already-bundled uPlot assets, keeping ESP32 CPU and RAM use negligible.
 static const char g_sd_csv_viewer_html[] = R"html(
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WeatherXM SD CSV Viewer</title>
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('wxm_theme');
+                document.documentElement.dataset.theme = (saved === 'light') ? 'light' : 'dark';
+            } catch (e) {
+                document.documentElement.dataset.theme = 'dark';
+            }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/uPlot.min.css">
     <script src="/uPlot.iife.min.js"></script>
     <style>
-        :root {
+        :root,
+        [data-theme="dark"] {
             color-scheme: dark;
-            --bg: #0b0f19;
-            --panel: #141c29;
-            --panel-2: #101722;
-            --card-bg: rgba(255, 255, 255, 0.03);
-            --card-border: rgba(255, 255, 255, 0.08);
-            --glass-blur: blur(12px);
-            --border: #2a3647;
-            --text: #f1f3f9;
-            --muted: #8c9cb2;
-            --cyan: #00d2ff;
-            --green: #00f5a0;
-            --yellow: #ffcf33;
-            --red: #ff416c;
+            --bg: #0E1624;
+            --panel: #152236;
+            --panel-2: #0C1422;
+            --card-bg: #152236;
+            --card-border: #223B61;
+            --glass-blur: none;
+            --border: #223B61;
+            --text: #FFFFFF;
+            --muted: #9AA5B5;
+            --cyan: #317AE8;
+            --primary: #2F74DC;
+            --primary-hover: #2761B7;
+            --green: #4ADE9A;
+            --yellow: #DC9A0E;
+            --red: #CE4034;
+            --th-bg: #132C51;
+            --input-bg: #0C1422;
+            --pill-bg: rgba(255, 255, 255, 0.04);
+            --pill-border: rgba(255, 255, 255, 0.09);
+        }
+        [data-theme="light"] {
+            color-scheme: light;
+            --bg: #F7F9FC;
+            --panel: #FFFFFF;
+            --panel-2: #F7F9FC;
+            --card-bg: #FFFFFF;
+            --card-border: #E4E9F0;
+            --glass-blur: none;
+            --border: #E4E9F0;
+            --text: #10151E;
+            --muted: #4B5668;
+            --cyan: #2F74DC;
+            --primary: #2F74DC;
+            --primary-hover: #2761B7;
+            --green: #1E8E5A;
+            --yellow: #C78E06;
+            --red: #CE4034;
+            --th-bg: #EAF1FC;
+            --input-bg: #FFFFFF;
+            --pill-bg: #F7F9FC;
+            --pill-border: #E4E9F0;
         }
         * { box-sizing: border-box; }
         body {
             margin: 0;
             min-width: 320px;
-            background: radial-gradient(circle at top left, #102637 0, var(--bg) 36rem);
+            background: var(--bg);
             color: var(--text);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-family: 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
         .page { width: min(1500px, 100%); margin: 0 auto; padding: 1.25rem; }
         .topbar { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
-        h1 { margin: 0; color: var(--cyan); font-size: clamp(1.35rem, 3vw, 2rem); }
-        #filename { margin-top: .35rem; color: var(--muted); font: .9rem ui-monospace, monospace; overflow-wrap: anywhere; }
+        h1 { margin: 0; color: var(--text); font-size: clamp(1.35rem, 3vw, 1.85rem); font-weight: 800; letter-spacing: -0.02em; }
+        #filename { margin-top: .35rem; color: var(--muted); font: .86rem 'JetBrains Mono', ui-monospace, monospace; overflow-wrap: anywhere; }
         .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
         button, .button {
             appearance: none;
-            border: 1px solid #376276;
+            border: 1px solid var(--border);
             border-radius: 8px;
-            padding: .55rem .85rem;
-            background: rgba(0, 210, 255, .12);
-            color: var(--cyan);
+            padding: .5rem .85rem;
+            background: var(--panel);
+            color: var(--text);
             cursor: pointer;
             font-family: inherit;
-            font-size: .85rem;
+            font-size: .82rem;
             font-weight: 600;
             text-decoration: none;
         }
-        button:hover, .button:hover { background: rgba(0, 210, 255, .23); }
+        button:hover, .button:hover { border-color: var(--primary); color: var(--cyan); }
+        #download-button { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+        #download-button:hover { background: var(--primary-hover); color: #FFFFFF; }
         .sync-badge {
             font-size: 0.72rem;
             color: var(--muted);
@@ -10792,19 +12418,20 @@ static const char g_sd_csv_viewer_html[] = R"html(
         }
         .table-panel { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); overflow: hidden; }
         .table-tools { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; padding: .8rem; border-bottom: 1px solid var(--border); }
-        input[type="search"] { flex: 1 1 260px; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: #090e16; color: var(--text); }
+        input[type="search"] { flex: 1 1 260px; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--text); }
         label { color: var(--muted); font-size: .85rem; }
         .table-wrap { max-height: 68vh; overflow: auto; }
         table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .78rem; }
-        th { position: sticky; top: 0; z-index: 2; padding: .65rem .6rem; background: #1c2736; color: var(--cyan); text-align: left; white-space: nowrap; border-bottom: 1px solid #3b4a5d; }
-        td { padding: .55rem .6rem; white-space: nowrap; border-bottom: 1px solid rgba(255, 255, 255, .055); }
-        tbody tr:nth-child(even) { background: rgba(255, 255, 255, .025); }
-        tbody tr:hover { background: rgba(0, 210, 255, .08); }
-        td.number { text-align: right; font-variant-numeric: tabular-nums; }
-        td.empty { color: #566579; }
+        th { position: sticky; top: 0; z-index: 2; padding: .65rem .6rem; background: var(--th-bg); color: var(--text); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border); }
+        td { padding: .55rem .6rem; white-space: nowrap; border-bottom: 1px solid var(--border); }
+        tbody tr:nth-child(even) { background: var(--pill-bg); }
+        tbody tr:hover { background: rgba(47, 116, 220, .09); }
+        td.number { text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+        td.empty { color: var(--muted); opacity: 0.65; }
         td.quality-ok { color: var(--green); font-weight: 700; }
-        td.quality-warn { color: var(--yellow); background: rgba(255, 207, 51, .08); font-weight: 700; }
+        td.quality-warn { color: var(--yellow); background: rgba(220, 154, 14, .10); font-weight: 700; }
         tr.quality-warn-row td:first-child { box-shadow: inset 3px 0 var(--yellow); }
+        .hist-stat-pill { background: var(--pill-bg); border-color: var(--pill-border); }
         .hidden { display: none !important; }
         @media (max-width: 850px) { .charts { grid-template-columns: 1fr; } .page { padding: .8rem; } }
     </style>
@@ -10818,6 +12445,7 @@ static const char g_sd_csv_viewer_html[] = R"html(
             </div>
             <div class="actions">
                 <span id="sync-badge" class="sync-badge hidden">Crosshair &amp; Zoom Linked</span>
+                <button type="button" id="csv-theme-toggle-btn" onclick="toggleCsvTheme()">Light</button>
                 <button type="button" id="reset-zoom-button" class="hidden">Reset Zoom</button>
                 <button type="button" id="close-button">Close tab</button>
                 <a class="button" id="download-button" href="#">Download CSV</a>
@@ -11194,6 +12822,81 @@ static const char g_sd_csv_viewer_html[] = R"html(
             }
         }
 
+        function getWxChartPalette() {
+            const isLight = document.documentElement.dataset.theme === 'light';
+            return isLight ? {
+                axis: "#4B5668",
+                grid: "rgba(19, 44, 81, 0.08)",
+                temp: "#CE4034",
+                tempFill: "rgba(206, 64, 52, 0.09)",
+                feels: "#C97E18",
+                hum: "#1E8E5A",
+                wind: "#2284C9",
+                windFill: "rgba(34, 132, 201, 0.09)",
+                gust: "#C78E06",
+                dir: "#7B5AD1",
+                dirPointFill: "rgba(123, 90, 209, 0.28)",
+                dirPointStroke: "rgba(123, 90, 209, 0.55)",
+                dirRibbonBg: "rgba(123, 90, 209, 0.07)",
+                dirRibbonBorder: "rgba(123, 90, 209, 0.24)",
+                dirRibbonLabel: "rgba(123, 90, 209, 0.85)",
+                dirArrowRgb: "123, 90, 209",
+                dirCardinalHi: "#4C1D95",
+                dirCardinalLo: "#6D28D9",
+                press: "#7B5AD1",
+                solar: "#D47114",
+                solarFill: "rgba(212, 113, 20, 0.10)",
+                dew: "#2761B7",
+                precipRate: "#2F74DC",
+                precipCml: "#2284C9",
+                precipCmlFill: "rgba(34, 132, 201, 0.10)",
+                wetTime: "#4B5668"
+            } : {
+                axis: "#9AA5B5",
+                grid: "rgba(154, 165, 181, 0.09)",
+                temp: "#E05246",
+                tempFill: "rgba(224, 82, 70, 0.09)",
+                feels: "#E59A38",
+                hum: "#29A875",
+                wind: "#38A3E8",
+                windFill: "rgba(56, 163, 232, 0.09)",
+                gust: "#EAB308",
+                dir: "#B088F9",
+                dirPointFill: "rgba(176, 136, 249, 0.30)",
+                dirPointStroke: "rgba(176, 136, 249, 0.50)",
+                dirRibbonBg: "rgba(176, 136, 249, 0.08)",
+                dirRibbonBorder: "rgba(176, 136, 249, 0.25)",
+                dirRibbonLabel: "rgba(196, 165, 255, 0.78)",
+                dirArrowRgb: "196, 165, 255",
+                dirCardinalHi: "#F3E8FF",
+                dirCardinalLo: "#C4A5FF",
+                press: "#9B7BEA",
+                solar: "#F08C2E",
+                solarFill: "rgba(240, 140, 46, 0.10)",
+                dew: "#52B8F2",
+                precipRate: "#317AE8",
+                precipCml: "#52B8F2",
+                precipCmlFill: "rgba(82, 184, 242, 0.09)",
+                wetTime: "#9AA5B5"
+            };
+        }
+
+        function syncCsvThemeBtn() {
+            const btn = document.getElementById('csv-theme-toggle-btn');
+            if (btn) btn.textContent = (document.documentElement.dataset.theme === 'light') ? 'Dark' : 'Light';
+        }
+
+        function toggleCsvTheme() {
+            const next = (document.documentElement.dataset.theme === 'light') ? 'dark' : 'light';
+            document.documentElement.dataset.theme = next;
+            try { localStorage.setItem('wxm_theme', next); } catch (e) {}
+            syncCsvThemeBtn();
+            if (typeof renderWeatherCharts === 'function' && isWeatherCharted) {
+                renderWeatherCharts();
+            }
+        }
+        syncCsvThemeBtn();
+
         function drawWindDirectionRibbon(u) {
             const ctx = u.ctx;
             const { left, top, width, height } = u.bbox;
@@ -11201,15 +12904,16 @@ static const char g_sd_csv_viewer_html[] = R"html(
 
             const pxRatio = (typeof uPlot !== 'undefined' && uPlot.pxRatio) ? uPlot.pxRatio : (window.devicePixelRatio || 1);
             const bandH = Math.round(34 * pxRatio);
+            const pal = getWxChartPalette();
 
             ctx.save();
             ctx.beginPath();
             ctx.rect(left, top, width, bandH + 2 * pxRatio);
             ctx.clip();
 
-            ctx.fillStyle = "rgba(168, 85, 247, 0.08)";
+            ctx.fillStyle = pal.dirRibbonBg;
             ctx.fillRect(left, top, width, bandH);
-            ctx.strokeStyle = "rgba(168, 85, 247, 0.24)";
+            ctx.strokeStyle = pal.dirRibbonBorder;
             ctx.lineWidth = Math.max(1, 0.8 * pxRatio);
             ctx.beginPath();
             ctx.moveTo(left, top + bandH);
@@ -11241,8 +12945,8 @@ static const char g_sd_csv_viewer_html[] = R"html(
             }
 
             const stepLabel = stepSec >= 3600 ? `${stepSec / 3600}H` : `${stepSec / 60}M`;
-            ctx.font = `700 ${Math.round(8.5 * pxRatio)}px -apple-system, BlinkMacSystemFont, sans-serif`;
-            ctx.fillStyle = "rgba(216, 180, 254, 0.72)";
+            ctx.font = `700 ${Math.round(8.5 * pxRatio)}px Manrope, -apple-system, BlinkMacSystemFont, sans-serif`;
+            ctx.fillStyle = pal.dirRibbonLabel;
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
             ctx.fillText(stepLabel, left + 5 * pxRatio, top + bandH * 0.5);
@@ -11291,8 +12995,8 @@ static const char g_sd_csv_viewer_html[] = R"html(
                 ctx.rotate(angleRad);
 
                 const alpha = avgSpd < 0.2 ? 0.55 : Math.min(1.0, 0.72 + (avgSpd / 12.0) * 0.28);
-                ctx.strokeStyle = `rgba(216, 180, 254, ${alpha.toFixed(2)})`;
-                ctx.fillStyle = `rgba(216, 180, 254, ${alpha.toFixed(2)})`;
+                ctx.strokeStyle = `rgba(${pal.dirArrowRgb}, ${alpha.toFixed(2)})`;
+                ctx.fillStyle = `rgba(${pal.dirArrowRgb}, ${alpha.toFixed(2)})`;
                 ctx.lineWidth = 1.65 * pxRatio;
                 ctx.lineCap = "round";
                 ctx.lineJoin = "round";
@@ -11310,8 +13014,8 @@ static const char g_sd_csv_viewer_html[] = R"html(
                 ctx.fill();
                 ctx.restore();
 
-                ctx.font = `700 ${Math.round(9 * pxRatio)}px -apple-system, BlinkMacSystemFont, sans-serif`;
-                ctx.fillStyle = avgSpd >= 3.0 ? "#f3e8ff" : "#d8b4fe";
+                ctx.font = `700 ${Math.round(9 * pxRatio)}px Manrope, -apple-system, BlinkMacSystemFont, sans-serif`;
+                ctx.fillStyle = avgSpd >= 3.0 ? pal.dirCardinalHi : pal.dirCardinalLo;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
                 ctx.fillText(cardinal, cx, top + 25.5 * pxRatio);
@@ -11456,32 +13160,33 @@ static const char g_sd_csv_viewer_html[] = R"html(
             const wetMinutes = wetIntervals * 5;
             const wetTimeStr = wetMinutes >= 60 ? `${Math.floor(wetMinutes / 60)}h ${wetMinutes % 60}m` : `${wetMinutes}m`;
 
+            const pal = getWxChartPalette();
             const pill = (color, label, text) =>
                 `<span class="hist-stat-pill"><span class="dot" style="background:${color};"></span>${label}: <strong>${text}</strong></span>`;
 
             const tempBadges = [
-                stTemp ? pill("#ff3b30", "Temp", `${stTemp.min}° / ${stTemp.avg}° / ${stTemp.max}°${uTemp}`) : "",
-                stFeels ? pill("#ff9f0a", "Feels", `${stFeels.min}°–${stFeels.max}°${uTemp}`) : "",
-                stHum ? pill("#34c759", "Hum", `${stHum.min}% / ${stHum.avg}% / ${stHum.max}%`) : ""
+                stTemp ? pill(pal.temp, "Temp", `${stTemp.min}° / ${stTemp.avg}° / ${stTemp.max}°${uTemp}`) : "",
+                stFeels ? pill(pal.feels, "Feels", `${stFeels.min}°–${stFeels.max}°${uTemp}`) : "",
+                stHum ? pill(pal.hum, "Hum", `${stHum.min}% / ${stHum.avg}% / ${stHum.max}%`) : ""
             ].join("");
 
             const windArrowDeg = stDir ? ((stDir.deg + 180) % 360) : 0;
             const windBadges = [
-                stWind ? pill("#00e5ff", "Avg / Max", `${stWind.avg} / ${stWind.max} ${uWind}`) : "",
-                stGust ? pill("#ffd600", "Peak Gust", `${stGust.max} ${uWind}`) : "",
-                stDir ? pill("#c084fc", "Prevailing", `<span style="display:inline-block;transform:rotate(${windArrowDeg}deg);font-weight:700;">↑</span> ${stDir.cardinal} (${stDir.deg}°)`) : ""
+                stWind ? pill(pal.wind, "Avg / Max", `${stWind.avg} / ${stWind.max} ${uWind}`) : "",
+                stGust ? pill(pal.gust, "Peak Gust", `${stGust.max} ${uWind}`) : "",
+                stDir ? pill(pal.dir, "Prevailing", `<span style="display:inline-block;transform:rotate(${windArrowDeg}deg);font-weight:700;">↑</span> ${stDir.cardinal} (${stDir.deg}°)`) : ""
             ].join("");
 
             const envBadges = [
-                stPress ? pill("#af52de", "Press", `${stPress.min}–${stPress.max} ${uPress}${pressTrendStr}`) : "",
-                stSolar ? pill("#ff9100", "Solar Peak / Avg", `${stSolar.max} / ${stSolar.avg} W/m²`) : "",
-                stDew ? pill("#38bdf8", "Dew Pt", `${stDew.min}° / ${stDew.avg}° / ${stDew.max}°${uTemp}`) : ""
+                stPress ? pill(pal.press, "Press", `${stPress.min}–${stPress.max} ${uPress}${pressTrendStr}`) : "",
+                stSolar ? pill(pal.solar, "Solar Peak / Avg", `${stSolar.max} / ${stSolar.avg} W/m²`) : "",
+                stDew ? pill(pal.dew, "Dew Pt", `${stDew.min}° / ${stDew.avg}° / ${stDew.max}°${uTemp}`) : ""
             ].join("");
 
             const precipBadges = [
-                pill("#00d2ff", "Total Rain", `${totalRain} ${uPrecip}`),
-                stRate ? pill("#0088ff", "Peak Rate", `${stRate.max} ${uPrecip}/h`) : "",
-                pill("#64748b", "Wet Time", wetTimeStr)
+                pill(pal.precipCml, "Total Rain", `${totalRain} ${uPrecip}`),
+                stRate ? pill(pal.precipRate, "Peak Rate", `${stRate.max} ${uPrecip}/h`) : "",
+                pill(pal.wetTime, "Wet Time", wetTimeStr)
             ].join("");
 
             // Participate in layout before measuring clientWidth
@@ -11569,23 +13274,23 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     y2: { range: [0, 100] }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Temp / Feels °${uTemp}`, stroke: "#ff3b30", size: 48, grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { scale: "y2", label: "Hum %", stroke: "#34c759", size: 44, side: 1, grid: { show: false } }
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Temp / Feels °${uTemp}`, stroke: pal.temp, size: 48, grid: { stroke: pal.grid } },
+                    { scale: "y2", label: "Hum %", stroke: pal.hum, size: 44, side: 1, grid: { show: false } }
                 ],
                 series: [
                     timeSeriesCfg,
                     {
                         label: "Temp",
-                        stroke: "#ff3b30",
-                        fill: "rgba(255, 59, 48, 0.07)",
+                        stroke: pal.temp,
+                        fill: pal.tempFill,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(1) + `°${uTemp}`
                     },
                     {
                         label: "Feels",
-                        stroke: "#ff9f0a",
+                        stroke: pal.feels,
                         dash: [5, 3],
                         width: 1.75,
                         points: { show: false },
@@ -11594,7 +13299,7 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     {
                         scale: "y2",
                         label: "Hum",
-                        stroke: "#34c759",
+                        stroke: pal.hum,
                         width: 1.75,
                         points: { show: false },
                         value: (u, v) => v == null ? " -- " : Math.round(v) + "%"
@@ -11616,12 +13321,12 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     y2: { range: [0, 360] }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Wind ${uWind}`, stroke: "#00e5ff", size: 48, grid: { stroke: "rgba(255,255,255,0.035)" } },
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Wind ${uWind}`, stroke: pal.wind, size: 48, grid: { stroke: pal.grid } },
                     {
                         scale: "y2",
                         label: "Dir",
-                        stroke: "#c084fc",
+                        stroke: pal.dir,
                         size: 44,
                         side: 1,
                         splits: () => [0, 90, 180, 270, 360],
@@ -11633,15 +13338,15 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     timeSeriesCfg,
                     {
                         label: "Speed",
-                        stroke: "#00e5ff",
-                        fill: "rgba(0, 229, 255, 0.07)",
+                        stroke: pal.wind,
+                        fill: pal.windFill,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(windDec) + ` ${uWind}`
                     },
                     {
                         label: "Gust",
-                        stroke: "#ffd600",
+                        stroke: pal.gust,
                         width: 1.5,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(windDec) + ` ${uWind}`
@@ -11649,9 +13354,9 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     {
                         scale: "y2",
                         label: "Dir",
-                        stroke: "#c084fc",
+                        stroke: pal.dir,
                         width: 0,
-                        points: { show: true, size: 3.2, fill: "rgba(192, 132, 252, 0.32)", stroke: "rgba(192, 132, 252, 0.45)" },
+                        points: { show: true, size: 3.2, fill: pal.dirPointFill, stroke: pal.dirPointStroke },
                         paths: () => null,
                         value: (u, v) => v == null ? "   --   " : `${Math.round(v)}° ${degToCardinal(v)}`
                     }
@@ -11690,15 +13395,15 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Pressure ${uPress}`, stroke: "#af52de", size: 52, grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { scale: "y2", label: "Solar W/m²", stroke: "#ff9100", size: 48, side: 1, grid: { show: false } }
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Pressure ${uPress}`, stroke: pal.press, size: 52, grid: { stroke: pal.grid } },
+                    { scale: "y2", label: "Solar W/m²", stroke: pal.solar, size: 48, side: 1, grid: { show: false } }
                 ],
                 series: [
                     timeSeriesCfg,
                     {
                         label: "Press",
-                        stroke: "#af52de",
+                        stroke: pal.press,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "   --   " : v.toFixed(pressDec) + ` ${uPress}`
@@ -11706,8 +13411,8 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     {
                         scale: "y2",
                         label: "Solar",
-                        stroke: "#ff9100",
-                        fill: "rgba(255, 145, 0, 0.08)",
+                        stroke: pal.solar,
+                        fill: pal.solarFill,
                         width: 1.75,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : Math.round(v) + " W/m²"
@@ -11715,7 +13420,7 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     {
                         scale: "y3",
                         label: "Dew Pt",
-                        stroke: "#38bdf8",
+                        stroke: pal.dew,
                         dash: [5, 3],
                         width: 1.75,
                         points: { show: false },
@@ -11747,15 +13452,15 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     }
                 },
                 axes: [
-                    { stroke: "#8c9cb2", grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { label: `Rate ${uPrecip}/h`, stroke: "#0088ff", size: 48, grid: { stroke: "rgba(255,255,255,0.035)" } },
-                    { scale: "y2", label: `Total Rain ${uPrecip}`, stroke: "#00d2ff", size: 48, side: 1, grid: { show: false } }
+                    { stroke: pal.axis, grid: { stroke: pal.grid } },
+                    { label: `Rate ${uPrecip}/h`, stroke: pal.precipRate, size: 48, grid: { stroke: pal.grid } },
+                    { scale: "y2", label: `Total Rain ${uPrecip}`, stroke: pal.precipCml, size: 48, side: 1, grid: { show: false } }
                 ],
                 series: [
                     timeSeriesCfg,
                     {
                         label: "Rate",
-                        stroke: "#0088ff",
+                        stroke: pal.precipRate,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(precipRateDec) + ` ${uPrecip}/h`
@@ -11763,8 +13468,8 @@ static const char g_sd_csv_viewer_html[] = R"html(
                     {
                         scale: "y2",
                         label: "Total Rain",
-                        stroke: "#00d2ff",
-                        fill: "rgba(0, 210, 255, 0.08)",
+                        stroke: pal.precipCml,
+                        fill: pal.precipCmlFill,
                         width: 2,
                         points: { show: false },
                         value: (u, v) => v == null ? "  --  " : v.toFixed(precipCmlDec) + ` ${uPrecip}`
@@ -11905,7 +13610,7 @@ struct WeatherObservationData {
   float pressure = 0.0f;
   float wind_speed = 0.0f;
   float wind_gust = 0.0f;
-  float wind_dir = 0.0f;
+  float wind_dir = NAN;
   float irradiance = 0.0f;
   uint8_t uv = 0;
   const char *wind_dir_cardinal = "";
@@ -11928,6 +13633,8 @@ struct WeatherObservationData {
   char wind_gust_json[24];
   char wind_dir_json[24];
   char irradiance_json[24];
+  char battery_mv_json[16] = "null";
+  char battery_low_json[8] = "null";
 };
 
 static WeatherObservationData extract_weather_data(const WsFields::FieldPack *pack, bool is_pack_valid) {
@@ -11946,8 +13653,11 @@ static WeatherObservationData extract_weather_data(const WsFields::FieldPack *pa
 
   if (is_pack_valid && pack != nullptr) {
     obs.timestamp = pack->ts;
-    float raw_temp = 0, raw_hum = 0, raw_wind_speed = 0, raw_wind_gust = 0, raw_wind_dir = 0, raw_irr = 0, raw_precip_rate = 0, raw_press = 0;
+    float raw_temp = 0, raw_hum = 0, raw_wind_speed = 0, raw_wind_gust = 0, raw_irr = 0, raw_precip_rate = 0, raw_press = 0;
+    uint16_t raw_wind_dir = 0;
     uint8_t raw_uv = 0;
+    uint16_t raw_bat_mv = 0;
+    bool raw_bat_low = false;
 
     bool temp_avail = WsFields::get_field_val_from_pack(const_cast<WsFields::FieldPack*>(pack), WsFields::FieldType::WEATHER_TEMP, NULL, &raw_temp) == WsCommon::RetRes::OK;
     bool hum_avail = WsFields::get_field_val_from_pack(const_cast<WsFields::FieldPack*>(pack), WsFields::FieldType::WEATHER_HUM, NULL, &raw_hum) == WsCommon::RetRes::OK;
@@ -11958,6 +13668,8 @@ static WeatherObservationData extract_weather_data(const WsFields::FieldPack *pa
     bool uv_avail = WsFields::get_field_val_from_pack(const_cast<WsFields::FieldPack*>(pack), WsFields::FieldType::WEATHER_UV_INDEX, NULL, &raw_uv) == WsCommon::RetRes::OK;
     bool precip_avail = WsFields::get_field_val_from_pack(const_cast<WsFields::FieldPack*>(pack), WsFields::FieldType::WEATHER_PRECIP_RATE, NULL, &raw_precip_rate) == WsCommon::RetRes::OK;
     bool press_avail = WsFields::get_field_val_from_pack(const_cast<WsFields::FieldPack*>(pack), WsFields::FieldType::WEATHER_PRESSURE, NULL, &raw_press) == WsCommon::RetRes::OK;
+    bool bat_mv_avail = WsFields::get_field_val_from_pack(const_cast<WsFields::FieldPack*>(pack), WsFields::FieldType::META_BAT_MV, NULL, &raw_bat_mv) == WsCommon::RetRes::OK;
+    bool bat_low_avail = WsFields::get_field_val_from_pack(const_cast<WsFields::FieldPack*>(pack), WsFields::FieldType::META_BAT_LOW, NULL, &raw_bat_low) == WsCommon::RetRes::OK;
 
     if (!precip_avail) {
       raw_precip_rate = WsData::get_precip_rate();
@@ -11990,9 +13702,9 @@ static WeatherObservationData extract_weather_data(const WsFields::FieldPack *pa
     if (wind_gust_avail) {
       obs.wind_gust = Units::convert_wind_speed(raw_wind_gust, Settings::get_wind_speed_unit());
     }
-    if (wind_dir_avail) {
-      obs.wind_dir = raw_wind_dir;
-      obs.wind_dir_cardinal = std::isfinite(raw_wind_dir) ? Units::wind_dir_to_cardinal((uint16_t)raw_wind_dir) : "";
+    if (wind_dir_avail && raw_wind_dir <= 360) {
+      obs.wind_dir = static_cast<float>(raw_wind_dir);
+      obs.wind_dir_cardinal = Units::wind_dir_to_cardinal(raw_wind_dir);
     }
     if (irr_avail) {
       obs.irradiance = raw_irr;
@@ -12002,6 +13714,12 @@ static WeatherObservationData extract_weather_data(const WsFields::FieldPack *pa
     }
     if (precip_avail) {
       obs.precip_rate = Units::convert_precip(raw_precip_rate, Settings::get_precip_unit());
+    }
+    if (bat_mv_avail && raw_bat_mv > 0 && raw_bat_mv < 5100) {
+      snprintf(obs.battery_mv_json, sizeof(obs.battery_mv_json), "%u", (unsigned int)raw_bat_mv);
+    }
+    if (bat_low_avail) {
+      snprintf(obs.battery_low_json, sizeof(obs.battery_low_json), "%s", raw_bat_low ? "true" : "false");
     }
 
     float raw_precip_cml = NAN;
@@ -12068,6 +13786,29 @@ static WeatherObservationData extract_current_weather_data() {
   WsFields::FieldPack w_pack = {};
   bool has_pack = StateSniffer::get_latest_weather_pack(&w_pack);
   return extract_weather_data(has_pack ? &w_pack : nullptr, has_pack);
+}
+
+__attribute__((noinline)) static void extract_station_battery_json(
+    char *bat_mv_json, size_t bat_mv_cap,
+    char *bat_low_json, size_t bat_low_cap) {
+  snprintf(bat_mv_json, bat_mv_cap, "null");
+  snprintf(bat_low_json, bat_low_cap, "null");
+
+  WsFields::FieldPack w_pack = {};
+  if (!StateSniffer::get_latest_weather_pack(&w_pack)) {
+    return;
+  }
+
+  uint16_t raw_bat_mv = 0;
+  if (WsFields::get_field_val_from_pack(&w_pack, WsFields::FieldType::META_BAT_MV, NULL, &raw_bat_mv) == WsCommon::RetRes::OK &&
+      raw_bat_mv > 0 && raw_bat_mv < 5100) {
+    snprintf(bat_mv_json, bat_mv_cap, "%u", (unsigned int)raw_bat_mv);
+  }
+
+  bool raw_bat_low = false;
+  if (WsFields::get_field_val_from_pack(&w_pack, WsFields::FieldType::META_BAT_LOW, NULL, &raw_bat_low) == WsCommon::RetRes::OK) {
+    snprintf(bat_low_json, bat_low_cap, "%s", raw_bat_low ? "true" : "false");
+  }
 }
 
 // GET /api/v1/info handler
@@ -12159,6 +13900,9 @@ static esp_err_t get_info_handler(httpd_req_t *req) {
                       ? Settings::get_cloud_ws_id()
                       : Settings::get_ws_id();
   uint8_t station_fw = WsHandler::g_ws1300_station_fw_ver;
+  char bat_mv_json[16];
+  char bat_low_json[8];
+  extract_station_battery_json(bat_mv_json, sizeof(bat_mv_json), bat_low_json, sizeof(bat_low_json));
 
   int len = snprintf(
       json_buf, sizeof(json_buf),
@@ -12173,6 +13917,8 @@ static esp_err_t get_info_handler(httpd_req_t *req) {
       "\"mac\":\"%s\","
       "\"uptime_sec\":%lu,"
       "\"edition\":\"%s\","
+      "\"is_open_edition\":%s,"
+      "\"is_unlocked\":%s,"
       "\"freq_region\":\"%s\","
       "\"station\":{"
         "\"is_paired\":%s,"
@@ -12180,7 +13926,9 @@ static esp_err_t get_info_handler(httpd_req_t *req) {
         "\"paired_id\":%lld,"
         "\"station_type\":%d,"
         "\"station_fw_version\":%u,"
-        "\"packet_reception\":%u"
+        "\"packet_reception\":%u,"
+        "\"battery_mv\":%s,"
+        "\"battery_low\":%s"
       "},"
       "\"wifi\":{"
         "\"status\":\"%s\","
@@ -12205,7 +13953,9 @@ static esp_err_t get_info_handler(httpd_req_t *req) {
       Settings::get_device_name(),
       mac_str,
       (unsigned long)Utils::get_tick_sec(),
-      Settings::is_open_edition() ? "open" : "wxm",
+      Settings::get_edition_str(),
+      Settings::is_open_edition() ? "true" : "false",
+      Settings::is_unlocked() ? "true" : "false",
       freq_region_str,
       (WsHandler::get_pair_state() == WsHandler::PairState::PAIRED) ? "true" : "false",
       Utils::pair_mode_to_str(Settings::get_pair_mode()),
@@ -12213,6 +13963,8 @@ static esp_err_t get_info_handler(httpd_req_t *req) {
       station_type,
       station_fw,
       WsHandler::get_packet_reception(),
+      bat_mv_json,
+      bat_low_json,
       wifi_state_str,
       Wifi::get_ssid() ? Wifi::get_ssid() : "",
       Wifi::get_rssi(),
@@ -12267,6 +14019,8 @@ static esp_err_t get_observations_handler(httpd_req_t *req) {
         "\"precip_24h\":%s,"
         "\"uv\":%u,"
         "\"irradiance\":%s,"
+        "\"battery_mv\":%s,"
+        "\"battery_low\":%s,"
         "\"unit_temp\":\"%s\","
         "\"unit_wind\":\"%s\","
         "\"unit_precip\":\"%s\","
@@ -12294,6 +14048,8 @@ static esp_err_t get_observations_handler(httpd_req_t *req) {
         wx.precip_24h_json,
         wx.uv,
         wx.irradiance_json,
+        wx.battery_mv_json,
+        wx.battery_low_json,
         wx.unit_temp, wx.unit_wind, wx.unit_precip, wx.unit_press,
         wx.unit_temp, wx.unit_wind, wx.unit_precip, wx.unit_press
     );
@@ -12313,7 +14069,7 @@ static esp_err_t get_observations_handler(httpd_req_t *req) {
         item, sizeof(item),
         "{\"timestamp\":%lu,\"temp\":%s,\"feels_like\":%s,\"humidity\":%s,"
         "\"pressure\":%s,\"wind_speed\":%s,\"wind_gust\":%s,\"wind_dir_deg\":%s,"
-        "\"wind_dir_cardinal\":\"%s\",\"precip_rate\":%s,\"precip_daily\":%s,\"precip_cml\":%s,\"precip_24h\":%s,\"uv\":%u,\"irradiance\":%s}%s",
+        "\"wind_dir_cardinal\":\"%s\",\"precip_rate\":%s,\"precip_daily\":%s,\"precip_cml\":%s,\"precip_24h\":%s,\"uv\":%u,\"irradiance\":%s,\"battery_mv\":%s,\"battery_low\":%s}%s",
         (unsigned long)raw_buf[i].ts,
         wx.temp_json,
         wx.feels_like_json,
@@ -12329,6 +14085,8 @@ static esp_err_t get_observations_handler(httpd_req_t *req) {
         wx.precip_24h_json,
         wx.uv,
         wx.irradiance_json,
+        wx.battery_mv_json,
+        wx.battery_low_json,
         (i == raw_buf.size() - 1) ? "" : ","
     );
     httpd_resp_send_chunk(req, item, -1);
@@ -12646,14 +14404,14 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
 
   int status_len = snprintf(
       json_buf, sizeof(json_buf),
-      "{\"wifi_status\":\"%s\",\"wifi_ssid\":\"%s\",\"wifi_rssi\":%d,"
+      "{\"wifi_status\":\"%s\",\"wifi_ssid\":\"%s\",\"wifi_rssi\":%d,\"wifi_ip\":\"%s\","
       "\"uptime_sec\":%lu,"
       "\"free_internal_bytes\":%lu,\"min_free_internal_bytes\":%lu,"
       "\"free_dma_bytes\":%lu,\"min_free_dma_bytes\":%lu,\"free_psram_bytes\":%lu,"
       "\"reset_reason\":%d,\"controlled_restart\":\"%s\","
       "\"mqtt_status\":\"%s\",\"mqtt_success_count\":%lu,\"mqtt_fail_count\":%lu,"
       "\"packet_reception\":%d,\"activity_status\":\"%s\",\"activity_duration_sec\":%lu,"
-      "\"paired_id\":%lu,\"pressure_hpa\":%s,\"fw_version\":\"%s\",\"is_paired\":%s,\"edition\":\"%s\",\"is_open_edition\":%s,"
+      "\"paired_id\":%lu,\"pressure_hpa\":%s,\"fw_version\":\"%s\",\"is_paired\":%s,\"edition\":\"%s\",\"is_open_edition\":%s,\"is_unlocked\":%s,"
       "\"sniff_mode\":%s,\"autopair_enabled\":%s,\"cloud_pairing_enabled\":%s,"
       "\"pair_mode\":\"%s\",\"pair_source\":\"%s\",\"active_source\":\"%s\","
       "\"operation_mode\":\"%s\",\"pairing_state\":\"%s\",\"ownership_status\":\"%s\",\"ownership_packets_seen\":%u,"
@@ -12688,10 +14446,11 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
       "\"has_weather\":%s,\"temp\":%s,\"feels_like\":%s,\"humidity\":%s,"
       "\"precip_rate\":%s,\"precip_daily\":%s,\"precip_cml\":%s,\"precip_24h\":%s,\"pressure\":%s,\"wind_speed\":%s,\"wind_gust\":%s,"
       "\"wind_dir_deg\":%s,\"wind_dir_cardinal\":\"%s\",\"uv\":%u,\"irradiance\":%s,"
+      "\"battery_mv\":%s,\"battery_low\":%s,"
       "\"unit_temp\":\"%s\",\"unit_wind\":\"%s\",\"unit_precip\":\"%s\",\"unit_press\":\"%s\""
       "}}",
       wifi_state_str, Wifi::get_ssid() ? Wifi::get_ssid() : "",
-      Wifi::get_rssi(), (unsigned long)uptime_sec,
+      Wifi::get_rssi(), Wifi::get_ip_str() ? Wifi::get_ip_str() : "", (unsigned long)uptime_sec,
       (unsigned long)free_internal_bytes, (unsigned long)min_free_internal_bytes,
       (unsigned long)free_dma_bytes, (unsigned long)min_free_dma_bytes,
       (unsigned long)free_psram_bytes,
@@ -12704,8 +14463,9 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
       (unsigned long)WsHandler::get_activity_status_duration_sec(),
       (unsigned long)WsHandler::get_paired_id(), wx.pressure_hpa_json,
       APP_VERSION, is_paired ? "true" : "false",
-      Settings::is_open_edition() ? "open" : "wxm",
+      Settings::get_edition_str(),
       Settings::is_open_edition() ? "true" : "false",
+      Settings::is_unlocked() ? "true" : "false",
       WsHandler::g_sniff_mode_enabled ? "true" : "false",
       WsHandler::g_auto_pair_enabled ? "true" : "false",
       Settings::get_cloud_pairing_enabled() ? "true" : "false",
@@ -12791,6 +14551,7 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
       wx.temp_json, wx.feels_like_json, wx.humidity_json,
       wx.precip_rate_json, wx.precip_daily_json, wx.precip_cml_json, wx.precip_24h_json, wx.pressure_json, wx.wind_speed_json, wx.wind_gust_json,
       wx.wind_dir_json, wx.wind_dir_cardinal, (unsigned int)wx.uv, wx.irradiance_json,
+      wx.battery_mv_json, wx.battery_low_json,
       wx.unit_temp, wx.unit_wind, wx.unit_precip, wx.unit_press);
 
   if (status_len < 0 || (size_t)status_len >= sizeof(json_buf)) {
@@ -13684,14 +15445,18 @@ Lightweight gateway identity, Wi-Fi state, paired station summary, mesh toggles,
   "mac": "24:DC:C3:XX:XX:XX",
   "uptime_sec": 86400,
   "edition": "wxm",
-  "freq_region": "EU868",
+  "is_open_edition": false,
+  "is_unlocked": false,
+  "freq_region": "868",
   "station": {
     "is_paired": true,
     "pair_mode": "CLOUD",
     "paired_id": 142857,
     "station_type": 1300,
     "station_fw_version": 18,
-    "packet_reception": 98
+    "packet_reception": 98,
+    "battery_mv": 3200,
+    "battery_low": false
   },
   "wifi": {
     "status": "CONNECTED",
@@ -13732,6 +15497,8 @@ Returns the latest decoded weather observation:
   "precip_24h": 2.40,
   "uv": 3,
   "irradiance": 450.00,
+  "battery_mv": 3200,
+  "battery_low": false,
   "unit_temp": "°C",
   "unit_wind": "m/s",
   "unit_precip": "mm",
@@ -13759,7 +15526,9 @@ Returns the latest decoded weather observation:
         "precip_cml": 12.50,
         "precip_24h": 2.40,
         "uv": 3,
-        "irradiance": 440.00
+        "irradiance": 440.00,
+        "battery_mv": 3200,
+        "battery_low": false
       }
     ]
   }
@@ -13800,7 +15569,7 @@ Returns the 15-minute rolling buffer (~20s cadence) as parallel arrays:
 
 ### 5. Comprehensive Gateway & RF Status (`GET /status`)
 Single-call diagnostic payload combining system health, Wi-Fi, MQTT uplink, pairing & ownership state machine, discovered stations, radio tuning, Mesh/Adaptive policy state, microSD status, units, and the current `.weather` snapshot:
-- **System & Connectivity**: `wifi_status`, `wifi_ssid`, `wifi_rssi`, `uptime_sec`, `fw_version`, `dev_name`, `edition` (`"wxm"`|`"open"`), `is_open_edition`, `is_screenless`, `mqtt_status`, `mqtt_success_count`, `mqtt_fail_count`, `mqtt_disabled`.
+- **System & Connectivity**: `wifi_status`, `wifi_ssid`, `wifi_rssi`, `wifi_ip`, `uptime_sec`, `fw_version`, `dev_name`, `edition` (`"wxm"`|`"open"`), `is_open_edition`, `is_unlocked`, `is_screenless`, `mqtt_status`, `mqtt_success_count`, `mqtt_fail_count`, `mqtt_disabled`.
 - **Pairing & Link Health**: `is_paired`, `paired_id`, `station_type` (`1300`|`1001`|`0`), `station_fw_ver`, `pair_mode` (`"OFF"`|`"CLOUD"`|`"LOCAL"`|`"SCAN"`), `pair_source`, `active_source`, `operation_mode`, `pairing_state`, `ownership_status`, `active_link`, `lora_link_ok`, `packet_reception` (0–100%), `activity_status`, `activity_duration_sec`, `rx_packet_total`.
 - **Profiles & Scanner**: `local_ws_id`, `local_ws_sn`, `local_ws_type`, `local_profile_ready`, `cloud_ws_id`, `cloud_ws_sn`, `cloud_ws_type`, `cloud_profile_ready`, `cloud_ws_match`, `fallback_phase`, `fallback_sec_remaining`, `scan_active`, `scan_slot`, `scan_total_slots`, `scan_eta_sec`, `scan_profile`, `scan_phase`, `recent_stations` (array of `{id, type, sn, has_sn, has_pubkey, pubkey, pairable, packet_type, age_sec, rssi, snr, channel_slot}`).
 - **Radio & Pending WS1300 Downlink Commands**: `freq_region` (`868`|`915`|`923`|`916`|`865`), `region_base_hz`, `listen_freq_hz`, `listen_desc`, `manual_slot`, `sniff_mode`, `tx_power_override`, `tx_interval_override`, `ws1300_reboot_pending`, `ws1300_gps_req_pending`, `ws1300_kick_armed`.
@@ -13861,10 +15630,10 @@ Returns a JSON array of the last 20 demodulated or transmitted LoRa packets:
 - `POST /toggle_autopair[?enable=1|0]` — Enables or disables automatic scan pairing.
 
 ### Radio, Sniffer & WS1300 Downlink Controls
-- `POST /set_region?region=868|915|923|916|865` — Sets LoRa ISM frequency region (`868`=EU868, `915`=US915, `923`=AS923, `916`=IL916, `865`=IN865) and retunes the radio.
+- `POST /set_region?region=868|915|923|916|865[&force=1]` — Sets LoRa ISM frequency region (`868`=EU868, `915`=US915, `923`=AS923, `916`=AU915, `865`=IN865) and retunes the radio. Returns `409 Conflict` while a station is paired unless `force=1` is passed (changing region moves only the gateway, not the outdoor station).
 - `POST /toggle_sniff` — Toggles RF sniffer mode (`{"sniff_mode": true|false}`) to decode all heard stations.
 - `POST /set_station?type=1300|1001|0` — Sets receiver profile when unpaired (`1300`=WS1300, `1001`=WS1001, `0`=all). Use `?scope=1300|1001|0` to change scan scope.
-- `POST /set_channel?slot=-1..8` — Locks receiver to a specific channel slot (`-1`=auto, `0`=WS1001 base, `1..8`=WS1300 ch 0–7).
+- `POST /set_channel?slot=-1..8[&force=1]` — Locks receiver to a specific channel slot (`-1`=auto, `0`=WS1001 base, `1..8`=WS1300 ch 0–7). **Warning:** Manual channel lock (`slot >= 0`) overrides paired tuning and stops station reception on other channels; returns `409 Conflict` while paired unless `force=1` is passed (`slot=-1` always returns to auto).
 - `POST /set_tx_power?dbm=0..22` — Overrides paired WS1300 TX power (`0`=auto adaptive algorithm, or fixed dBm).
 - `POST /set_tx_interval?sec=0|20..240` — Overrides paired WS1300 uplink interval in multiples of 20s (`0`=default 20s).
 - `POST /remote_reboot?enable=1|0` — Arms (`1`) or cancels (`0`) a remote reboot command for the paired WS1300 (delivered on next check-in).
@@ -13873,13 +15642,13 @@ Returns a JSON array of the last 20 demodulated or transmitted LoRa packets:
 - `POST /toggle_mqtt` — Toggles WeatherXM MQTT cloud telemetry (Open Edition firmware only; returns `403` on WXM edition).
 
 ### Meshtastic, MeshCore & Adaptive Weather Policy
-- `GET /api/v1/meshtastic/config` — Returns gateway & station Meshtastic configuration, regional presets, and adaptive evaluator counters.
-- `POST /api/v1/meshtastic/config?enabled=true|false&interval=60..3600&preset=0..8&hop_limit=0..7&multi_fwd=true|false[&freq_hz=...&bw_khz=...&sf=7..12&cr=5..8&tx_power=-9..22]` — Configures gateway Meshtastic broadcasting (`preset=8` enables custom LoRa parameters).
-- `POST /api/v1/meshtastic/send_telemetry` (alias `/api/v1/mesh/send_telemetry`, accepts `GET` or `POST`, optional `?node_info=true&position=true`) — Immediately transmits a Meshtastic telemetry burst over LoRa.
+- `GET /api/v1/meshtastic/config` — Read-only. Returns gateway & station Meshtastic configuration, regional presets, and adaptive evaluator counters.
+- `POST /api/v1/meshtastic/config?enabled=true|false&interval=60..3600&preset=0..8&hop_limit=0..7&multi_fwd=true|false[&freq_hz=...&bw_khz=...&sf=7..12&cr=5..8&tx_power=-9..22]` — Configures gateway Meshtastic broadcasting (`preset=8` enables custom LoRa parameters). Changing `region` while paired returns `409 Conflict` unless `force=1`.
+- `POST /api/v1/meshtastic/send_telemetry` (alias `/api/v1/mesh/send_telemetry`, `POST` only, optional `?node_info=true&position=true`) — Immediately transmits a Meshtastic telemetry burst over LoRa.
 - `POST /ws1300_station_meshtastic?interval=0..60[&cancel=1]` — Queues a command to set the autonomous Meshtastic beacon interval in minutes (`0`=off) directly on a paired WS1300 station (requires WS1300 FW v15+).
-- `GET /api/v1/meshcore/config` — Returns gateway & station MeshCore configuration, regional profiles, and adaptive evaluator counters.
-- `POST /api/v1/meshcore/config?gw_enabled=true|false&gw_interval=60..3600&profile=0..10[&freq_hz=...&bw_khz=...&sf=7..12&cr=5..8&tx_power=-9..22]` — Configures gateway MeshCore broadcasting (`profile=10` enables custom LoRa parameters).
-- `POST /api/v1/meshcore/send_telemetry` (accepts `GET` or `POST`) — Immediately transmits a MeshCore `GRP_DATA` weather frame.
+- `GET /api/v1/meshcore/config` — Read-only. Returns gateway & station MeshCore configuration, regional profiles, and adaptive evaluator counters.
+- `POST /api/v1/meshcore/config?gw_enabled=true|false&gw_interval=60..3600&profile=0..10[&freq_hz=...&bw_khz=...&sf=7..12&cr=5..8&tx_power=-9..22]` — Configures gateway MeshCore broadcasting (`profile=10` enables custom LoRa parameters). Changing `region`/`gw_region` while paired returns `409 Conflict` unless `force=1`.
+- `POST /api/v1/meshcore/send_telemetry` (`POST` only) — Immediately transmits a MeshCore `GRP_DATA` weather frame.
 - `POST /ws1300_station_meshcore?interval=0..60[&cancel=1]` — Queues a command to set the autonomous MeshCore beacon interval in minutes (`0`=off) on a paired WS1300 station (requires WS1300 FW v16+).
 - `GET /api/v1/weather_policy` & `POST /api/v1/weather_policy` — Reads or updates the adaptive weather-change trigger policy used for event-driven mesh broadcasts (supports `?reset=1` to restore defaults, `?cancel_sync=1` to disarm station sync, or query/JSON threshold fields).
 
@@ -13988,12 +15757,12 @@ curl -X POST "http://<GATEWAY_IP>/api/v1/display/card" \
   -d '{"title":"Storm Alert","body":"Gusts reaching 18.5 m/s from SW. Rain expected in 15 min.","level":"warning","ttl_s":60,"beep":"alert"}'
 ```
 - `level`: `"info"` | `"success"` | `"warning"` | `"critical"`
-- `beep`: `"none"` | `"chime"` | `"beep"` | `"double"` | `"alert"` | `"siren"`
+- `beep`: `"none"` | `"tick"` | `"chirp"` | `"beep"` | `"chime"` | `"double"` | `"alert"` | `"alarm"`
 
 ### 3. Interactive Touchscreen Question (`POST /api/v1/display/ask` & `GET /api/v1/display/ask_status`)
 Renders a prompt with up to 4 touch buttons on the 480×480 screen.
-- Pass `"wait_ms": 30000` (up to 60000 ms) to block and return the user's touch selection synchronously in the HTTP response, or omit `wait_ms` and poll `GET /api/v1/display/ask_status?request_id=<id>`.
-- Also pushes `{"event":"touch.answer","payload":{"request_id":"...","choice_idx":0,"choice_text":"Yes"}}` immediately to OpenClaw (`node.event`) and the Cloud Bridge.
+- Pass `"wait_ms": 30000` (up to 55000 ms) to block and return the user's touch selection synchronously in the HTTP response, or omit `wait_ms` and poll `GET /api/v1/display/ask_status?request_id=<id>`.
+- Also emits `node.event` with `event: "agent.request"` (payload `{message, sessionKey, deliver: true}`) to OpenClaw when tapped (using optional `session_key` param -> invocation `sessionKey` -> configured `openclaw_session_key` -> `"main"`), and `touch.answer` to Cloud Bridge.
 ```bash
 curl -X POST "http://<GATEWAY_IP>/api/v1/display/ask" \
   -H "Content-Type: application/json" \
@@ -14012,7 +15781,7 @@ curl -X POST "http://<GATEWAY_IP>/api/v1/buzzer" \
   -H "Content-Type: application/json" \
   -d '{"pattern":"chime"}'
 ```
-- Preset `pattern` values: `"beep"`, `"double"`, `"chime"`, `"alert"`, `"siren"`, or custom `{"freq_hz":2000,"duration_ms":150,"count":2}`.
+- Preset `pattern` values: `"tick"`, `"chirp"`, `"beep"`, `"chime"`, `"double"`, `"alert"`, `"alarm"`, or custom `{"duration_ms":150,"count":2,"gap_ms":80}`.
 
 ### 6. LAN Discovery, HTTP Proxy & Camera Snapshot (`/api/v1/lan/*`)
 - `GET /api/v1/lan/discover[?timeout_ms=1500]` — Queries mDNS (`_http._tcp`, `_hap._tcp`, `_home-assistant._tcp`, `_esphomelib._tcp`, `_rtsp._tcp`, `_matter._tcp`) and the LwIP ARP table to list active devices on the gateway's subnet.
@@ -14024,8 +15793,9 @@ curl -X POST "http://<GATEWAY_IP>/api/v1/buzzer" \
 
 ### 7. AI Bridge Configuration & Pairing (`/api/v1/ai/*`)
 - `GET /api/v1/ai/config` — Returns OpenClaw v2 node status, Cloud Bridge connection status, active overlay status, and configuration.
-- `POST /api/v1/ai/config` — Updates `openclaw_enabled`, `openclaw_uri`, `openclaw_token`, `setup_code` (Base64 OpenClaw setup JSON), `cloud_bridge_enabled`, `cloud_bridge_url`, `cloud_bridge_token`, `lan_bridge_enabled`, `default_camera_url`, `gust_alert_threshold_ms`, `rain_alert_threshold_mmh`.
+- `POST /api/v1/ai/config` — Updates `openclaw_enabled`, `openclaw_uri`, `openclaw_token`, `openclaw_session_key` (default `"main"`), `setup_code` (Base64 OpenClaw setup JSON), `cloud_bridge_enabled`, `cloud_bridge_url`, `cloud_bridge_token`, `lan_bridge_enabled`, `default_camera_url`, `gust_alert_threshold_ms`, `rain_alert_threshold_mmh`.
 - `POST /api/v1/ai/cloud_pair` — Requests a 6-digit pairing code from the Cloud Bridge and displays it on the WG1200 LCD.
+- `POST /api/v1/ai/cloud_revoke` — Body `{"id":"<cloud_clients[].id>"}`. Removes one paired Cloud assistant; `cloud_clients` in `GET /api/v1/ai/config` updates once the bridge confirms.
 - `POST /api/v1/ai/quick_action?action=forecast|radar|camera|clear` — Triggers an on-screen quick action and emits `ui.quick_action` to connected agents.
 
 ### Home Assistant `rest_command` Examples (`configuration.yaml`)
@@ -14035,12 +15805,12 @@ rest_command:
     url: "http://<GATEWAY_IP>/api/v1/display/card"
     method: POST
     content_type: "application/json"
-    payload: '{"title":"{{ title }}","body":"{{ message }}","level":"{{ level | default(\"info\") }}","ttl_s":{{ ttl | default(45) }},"beep":"{{ beep | default(\"chime\") }}"}'
+    payload: '{"title":"{{ title }}","body":"{{ message }}","level":"{{ level | default("info") }}","ttl_s":{{ ttl | default(45) }},"beep":"{{ beep | default("chime") }}"}'
   wg1200_show_camera:
     url: "http://<GATEWAY_IP>/api/v1/lan/camera_snapshot"
     method: POST
     content_type: "application/json"
-    payload: '{"url":"{{ camera_url }}","title":"{{ title | default(\"Camera\") }}","ttl_s":30,"draw_on_screen":true}'
+    payload: '{"url":"{{ camera_url }}","title":"{{ title | default("Camera") }}","ttl_s":30,"draw_on_screen":true,"return_b64":false}'
   wg1200_ask_touch:
     url: "http://<GATEWAY_IP>/api/v1/display/ask"
     method: POST
@@ -14113,9 +15883,16 @@ static esp_err_t get_skill_md_handler(httpd_req_t *req) {
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"SKILL.md\"");
   }
 
-  char dyn_chunk[1400];
+  const size_t dyn_chunk_sz = 2048;
+  char *dyn_chunk = (char *)psram_prefer_calloc(1, dyn_chunk_sz);
+  if (!dyn_chunk) {
+    httpd_resp_send_500(req);
+    return ESP_ERR_NO_MEM;
+  }
+  HeapFreeGuard dyn_chunk_guard(dyn_chunk);
+
   snprintf(
-      dyn_chunk, sizeof(dyn_chunk),
+      dyn_chunk, dyn_chunk_sz,
       "---\n"
       "name: wg1200-weather-appliance\n"
       "description: >-\n"
@@ -14146,47 +15923,69 @@ static esp_err_t get_skill_md_handler(httpd_req_t *req) {
   httpd_resp_sendstr_chunk(req, dyn_chunk);
 
   snprintf(
-      dyn_chunk, sizeof(dyn_chunk),
+      dyn_chunk, dyn_chunk_sz,
       "## 1. Quick REST Endpoints (`http://%s`)\n\n"
       "- **Latest weather**: `GET http://%s/api/v1/observations` (add `?buffer=full` for 15-min 20s raw series)\n"
       "- **24h history (5-min buckets)**: `GET http://%s/api/v1/history`\n"
       "- **Gateway & RF health**: `GET http://%s/status` and `GET http://%s/api/v1/info`\n"
-      "- **Show 480x480 card**: `POST http://%s/api/v1/display/card` JSON `{\"title\":\"Storm Alert\",\"body\":\"Gusts 18 m/s\",\"level\":\"warning\",\"ttl_s\":60,\"beep\":\"chime\"}` (`level`: `info|success|warning|critical`, `beep`: `none|chime|beep|double|alert|siren`)\n"
-      "- **Render 480x480 JPEG**: `POST http://%s/api/v1/display/image` (`Content-Type: image/jpeg` raw bytes up to 256 KB, or JSON `{\"image_url\":\"http://...\",\"title\":\"Radar\",\"ttl_s\":60}`)\n"
-      "- **Ask 2-way touch question**: `POST http://%s/api/v1/display/ask` JSON `{\"prompt\":\"Close awning?\",\"options\":[\"Close Now\",\"Ignore\"],\"ttl_s\":60,\"wait_ms\":30000,\"beep\":\"chime\"}`\n"
-      "- **Clear screen overlay**: `POST http://%s/api/v1/display/clear`\n"
-      "- **Play piezo buzzer**: `POST http://%s/api/v1/buzzer` JSON `{\"pattern\":\"chime\"}`\n"
-      "- **LAN discovery & camera**: `GET http://%s/api/v1/lan/discover` and `POST http://%s/api/v1/lan/camera_snapshot` JSON `{\"url\":\"http://...\",\"title\":\"Camera\",\"draw_on_screen\":true,\"return_b64\":true}`\n\n",
-      host_buf, host_buf, host_buf, host_buf, host_buf,
-      host_buf, host_buf, host_buf, host_buf, host_buf,
-      host_buf, host_buf);
+      "- **Show 480x480 card**: `POST http://%s/api/v1/display/card` JSON `{\"title\":\"Storm Alert\",\"body\":\"Gusts 18 m/s\",\"level\":\"warning\",\"ttl_s\":60,\"beep\":\"chime\"}` (`level`: `info|success|warning|critical`, `beep`: `none|tick|chirp|beep|chime|double|alert|alarm`)\n"
+      "- **Render 480x480 JPEG**: `POST http://%s/api/v1/display/image` (`Content-Type: image/jpeg` raw bytes up to 256 KB, or JSON `{\"image_url\":\"http://...\",\"title\":\"Radar\",\"ttl_s\":60}`)\n",
+      host_buf, host_buf, host_buf, host_buf, host_buf, host_buf, host_buf);
   httpd_resp_sendstr_chunk(req, dyn_chunk);
 
   snprintf(
-      dyn_chunk, sizeof(dyn_chunk),
+      dyn_chunk, dyn_chunk_sz,
+      "- **Ask 2-way touch question**: `POST http://%s/api/v1/display/ask` JSON `{\"prompt\":\"Close awning?\",\"options\":[\"Close Now\",\"Ignore\"],\"session_key\":\"main\",\"ttl_s\":60,\"wait_ms\":30000,\"beep\":\"chime\"}` (`session_key` optional; routes tap wake-up to that OpenClaw session)\n"
+      "- **Clear screen overlay**: `POST http://%s/api/v1/display/clear`\n"
+      "- **Play piezo buzzer**: `POST http://%s/api/v1/buzzer` JSON `{\"pattern\":\"chime\"}`\n"
+      "- **LAN discovery & camera**: `GET http://%s/api/v1/lan/discover` and `POST http://%s/api/v1/lan/camera_snapshot` JSON `{\"url\":\"http://...\",\"title\":\"Camera\",\"draw_on_screen\":true,\"return_b64\":true}`\n\n",
+      host_buf, host_buf, host_buf, host_buf, host_buf);
+  httpd_resp_sendstr_chunk(req, dyn_chunk);
+
+  snprintf(
+      dyn_chunk, dyn_chunk_sz,
       "## 2. Native OpenClaw v2 Node Self-Onboarding\n\n"
       "To pair this WG1200 directly as a bidirectional Ed25519 OpenClaw v2 node:\n\n"
-      "1. Point the WG1200 to the OpenClaw Gateway WebSocket (`ws://<OPENCLAW_HOST>:18789/ws/node` or Base64 `setup_code`):\n"
+      "1. Allowlist the WG1200's 12 hardware node commands on the OpenClaw Gateway & restart:\n"
       "   ```bash\n"
+      "   openclaw config set gateway.nodes.commands.allow '[\"system.info\",\"weather.read\",\"weather.history\",\"buzzer.play\",\"display.draw_image\",\"display.show_card\",\"display.ask_touch\",\"display.ask_status\",\"display.clear\",\"lan.discover\",\"lan.fetch\",\"lan.camera_snapshot\"]' --strict-json\n"
+      "   openclaw gateway restart\n"
+      "   ```\n"
+      "2. Generate a setup code (`ws://<OPENCLAW_HOST>:18789`, root WS path) and push it to the WG1200:\n"
+      "   ```bash\n"
+      "   SETUP_CODE=$(openclaw qr --url ws://<OPENCLAW_HOST>:18789 --setup-code-only)\n"
       "   curl -sS -X POST http://%s/api/v1/ai/config \\\n"
       "     -H 'Content-Type: application/json' \\\n"
-      "     -d '{\"openclaw_enabled\":true,\"openclaw_uri\":\"ws://<OPENCLAW_HOST>:18789/ws/node\",\"openclaw_token\":\"<TOKEN>\"}'\n"
+      "     -d \"{\\\"openclaw_enabled\\\":true,\\\"setup_code\\\":\\\"$SETUP_CODE\\\"}\"\n"
       "   ```\n"
-      "2. Approve the pending device pairing request on the OpenClaw host:\n"
+      "   *(Or use `openclaw_uri: \"ws://<OPENCLAW_HOST>:18789\"` + `openclaw_token`.)*\n"
+      "3. Approve pending device & node requests (needed on plaintext `ws://`), then verify:\n"
       "   ```bash\n"
-      "   openclaw devices list\n"
-      "   openclaw devices approve <requestId>\n"
-      "   ```\n"
-      "3. Allowlist the WG1200's 12 hardware node commands on the OpenClaw Gateway:\n"
-      "   ```bash\n"
-      "   openclaw config set gateway.nodes.commands.allow '[\"system.info\",\"weather.read\",\"weather.history\",\"buzzer.play\",\"display.draw_image\",\"display.show_card\",\"display.ask_touch\",\"display.ask_status\",\"display.clear\",\"lan.discover\",\"lan.fetch\",\"lan.camera_snapshot\"]'\n"
-      "   ```\n"
-      "4. Once connected, the WG1200 also pushes autonomous `node.event` frames (`weather.threshold`, `touch.answer`, `ui.quick_action`).\n\n"
-      "## 3. Operating Guidelines\n\n"
+      "   openclaw devices list --json   # openclaw devices approve <reqId>\n"
+      "   openclaw nodes pending --json  # openclaw nodes approve <reqId>\n"
+      "   openclaw nodes status --json\n"
+      "   openclaw nodes invoke --node <nodeId> --command weather.read --json\n"
+      "   ```\n",
+      host_buf);
+  httpd_resp_sendstr_chunk(req, dyn_chunk);
+
+  snprintf(
+      dyn_chunk, dyn_chunk_sz,
+      "4. Once connected, the WG1200 saves its Ed25519 deviceToken session for reboots and wakes your OpenClaw agent via `node.event` with `event: \"agent.request\"` (`{message, sessionKey, deliver: true}`) for `touch.answer`, `weather.threshold`, and `ui.quick_action`. Configure target session via `openclaw_session_key` in `/api/v1/ai/config` (default `\"main\"`) or per-prompt `session_key` in `display.ask_touch`.\n\n"
+      "## 3. FACT-Selected AI Forecast (`ui.quick_action` / `weather_brief`)\n\n"
+      "When the user triggers **AI Forecast** (Web Console or touchscreen drawer), the WG1200 emits `ui.quick_action` (`action=\"weather_brief\"`) with its cached `location`, `lat`/`lon`, and `h3` cell:\n"
+      "1. Query **WeatherXM FACT MCP** (`https://fact.weatherxm.com/mcp`, tool `get_best_forecast_model` with `lat`/`lon` and `exclude_commissioned: true`) to find the highest-accuracy forecast model for this station's region.\n"
+      "2. Fetch the next 24h forecast for that winning model from **Open-Meteo** (`models=<matched_model>`) or **Meteoblue** (when FACT ranks Meteoblue #1 or the model is unavailable on Open-Meteo).\n"
+      "3. Compare briefly with live rooftop telemetry from `weather.read` and push a concise summary back to the WG1200 screen via `display.show_card` (naming the winning FACT model and MAE).\n\n");
+  httpd_resp_sendstr_chunk(req, dyn_chunk);
+
+  snprintf(
+      dyn_chunk, dyn_chunk_sz,
+      "## 4. Operating Guidelines\n\n"
       "- Always inspect `units` in `/api/v1/observations` before interpreting numeric values (`has_weather: false` means no station packet received yet).\n"
       "- Keep 480x480 card titles concise (<= 28 chars) and body text <= 220 chars for crisp legibility across the room.\n"
       "- Read `http://%s/llms.txt` whenever you need full RF/LoRa pairing, Meshtastic/MeshCore, SD CSV, or Home Assistant YAML schemas.\n",
-      host_buf, host_buf);
+      host_buf);
   httpd_resp_sendstr_chunk(req, dyn_chunk);
 
   httpd_resp_sendstr_chunk(req, NULL);
@@ -14348,6 +16147,15 @@ static esp_err_t post_ota_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+static bool query_has_force_flag(const char *query) {
+  char force_str[16] = {0};
+  if (query && query[0] != '\0' &&
+      httpd_query_key_value(query, "force", force_str, sizeof(force_str)) == ESP_OK) {
+    return (strcmp(force_str, "1") == 0 || strcasecmp(force_str, "true") == 0);
+  }
+  return false;
+}
+
 static esp_err_t post_set_region_handler(httpd_req_t *req) {
   g_last_web_request_ts = Utils::get_tick_sec();
   char query[256] = {0};
@@ -14362,6 +16170,16 @@ static esp_err_t post_set_region_handler(httpd_req_t *req) {
   } else {
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No query parameters");
     return ESP_FAIL;
+  }
+
+  if (WsHandler::get_pair_state() == WsHandler::PairState::PAIRED &&
+      !query_has_force_flag(query)) {
+    httpd_resp_set_status(req, "409 Conflict");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(
+        req,
+        "{\"status\":\"error\",\"error\":\"Region is locked while a station is paired. Unpair first or pass force=1.\"}");
+    return ESP_OK;
   }
   
   int region_val = atoi(region_str);
@@ -14673,7 +16491,7 @@ static esp_err_t post_set_channel_handler(httpd_req_t *req) {
   g_last_web_request_ts = Utils::get_tick_sec();
 
   int slot_val = -128;
-  char query[64];
+  char query[128] = {0};
   if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
     char slot_str[8] = {0};
     if (httpd_query_key_value(query, "slot", slot_str, sizeof(slot_str)) == ESP_OK) {
@@ -14690,6 +16508,17 @@ static esp_err_t post_set_channel_handler(httpd_req_t *req) {
         slot_val = atoi(p != NULL ? p + 1 : body);
       }
     }
+  }
+
+  if (slot_val >= 0 &&
+      WsHandler::get_pair_state() == WsHandler::PairState::PAIRED &&
+      !query_has_force_flag(query)) {
+    httpd_resp_set_status(req, "409 Conflict");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(
+        req,
+        "{\"status\":\"error\",\"error\":\"Manual channel lock is disabled while a station is paired. Unpair first or pass force=1.\"}");
+    return ESP_OK;
   }
 
   if (slot_val < -1 || slot_val > 8 ||
@@ -15883,12 +17712,30 @@ static esp_err_t mesh_telemetry_config_handler(httpd_req_t *req) {
     g_last_web_request_ts = (uint32_t)time(NULL);
     char query[256] = {0};
 
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK && query[0] != '\0') {
+        if (req->method != HTTP_POST) {
+            httpd_resp_set_status(req, "405 Method Not Allowed");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_sendstr(
+                req,
+                "{\"status\":\"error\",\"error\":\"GET is read-only; use POST to update Meshtastic configuration\"}");
+            return ESP_OK;
+        }
         char param[32] = {0};
         if (httpd_query_key_value(query, "region", param, sizeof(param)) == ESP_OK) {
+            if (WsHandler::get_pair_state() == WsHandler::PairState::PAIRED &&
+                !query_has_force_flag(query)) {
+                httpd_resp_set_status(req, "409 Conflict");
+                httpd_resp_set_type(req, "application/json");
+                httpd_resp_sendstr(
+                    req,
+                    "{\"status\":\"error\",\"error\":\"Region is locked while a station is paired. Unpair first or pass force=1.\"}");
+                return ESP_OK;
+            }
             int r = atoi(param);
             if (r == 868 || r == 915 || r == 923 || r == 916 || r == 865) {
                 Settings::set_freq_region((WsFreqRegion)r);
+                Settings::commit_blocking();
                 WsHandler::apply_station_change(WsHandler::g_receiver_profile);
                 WsHandler::g_ws1300_meshtastic_changed = true;
                 WsHandler::g_ws1300_meshcore_changed = true;
@@ -16055,13 +17902,31 @@ static esp_err_t meshcore_config_handler(httpd_req_t *req) {
     g_last_web_request_ts = (uint32_t)time(NULL);
     char query[256] = {0};
 
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK && query[0] != '\0') {
+        if (req->method != HTTP_POST) {
+            httpd_resp_set_status(req, "405 Method Not Allowed");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_sendstr(
+                req,
+                "{\"status\":\"error\",\"error\":\"GET is read-only; use POST to update MeshCore configuration\"}");
+            return ESP_OK;
+        }
         char param[32] = {0};
         if (httpd_query_key_value(query, "region", param, sizeof(param)) == ESP_OK ||
             httpd_query_key_value(query, "gw_region", param, sizeof(param)) == ESP_OK) {
+            if (WsHandler::get_pair_state() == WsHandler::PairState::PAIRED &&
+                !query_has_force_flag(query)) {
+                httpd_resp_set_status(req, "409 Conflict");
+                httpd_resp_set_type(req, "application/json");
+                httpd_resp_sendstr(
+                    req,
+                    "{\"status\":\"error\",\"error\":\"Region is locked while a station is paired. Unpair first or pass force=1.\"}");
+                return ESP_OK;
+            }
             int r = atoi(param);
             if (r == 868 || r == 915 || r == 923 || r == 916 || r == 865) {
                 Settings::set_freq_region((WsFreqRegion)r);
+                Settings::commit_blocking();
                 WsHandler::apply_station_change(WsHandler::g_receiver_profile);
                 WsHandler::g_ws1300_meshtastic_changed = true;
                 WsHandler::g_ws1300_meshcore_changed = true;
@@ -16938,22 +18803,73 @@ static esp_err_t api_ai_quick_action_handler(httpd_req_t *req) {
   if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
     httpd_query_key_value(query, "action", action, sizeof(action));
   }
-  if (action[0] == '\0') {
-    cJSON *body = read_request_body_json(req, 1024);
-    if (body) {
+  // Always parse the optional JSON body: "action" (when not in the query string) and an optional
+  // custom "prompt" (<= 1024 bytes) forwarded verbatim to the AI agent.
+  static constexpr size_t kMaxPromptBytes = 1024;
+  const char *prompt = nullptr;
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 1536, &berr);
+  if (body == nullptr && berr == JsonBodyErr::TOO_LARGE) {
+    // Never silently drop an oversized prompt and fire a different action instead.
+    return send_body_read_error(req, berr);
+  }
+  if (body) {
+    if (action[0] == '\0') {
       cJSON *ja = cJSON_GetObjectItem(body, "action");
       if (cJSON_IsString(ja) && ja->valuestring) {
         snprintf(action, sizeof(action), "%s", ja->valuestring);
       }
-      cJSON_Delete(body);
+    }
+    cJSON *jp = cJSON_GetObjectItem(body, "prompt");
+    if (cJSON_IsString(jp) && jp->valuestring && jp->valuestring[0] != '\0') {
+      if (strlen(jp->valuestring) > kMaxPromptBytes) {
+        cJSON_Delete(body);
+        return send_body_read_error(req, JsonBodyErr::TOO_LARGE);
+      }
+      prompt = jp->valuestring;  // owned by body; valid until cJSON_Delete below
     }
   }
-  return send_cjson_response(req, AiAppliance::trigger_quick_action(action[0] ? action : "forecast"));
+  cJSON *res = AiAppliance::trigger_quick_action(action[0] ? action : "forecast", prompt);
+  if (body) cJSON_Delete(body);
+  return send_cjson_response(req, res);
 }
 
 static esp_err_t api_ai_cloud_pair_handler(httpd_req_t *req) {
   g_last_web_request_ts = Utils::get_tick_sec();
   return send_cjson_response(req, AiAppliance::initiate_cloud_pairing(), false);
+}
+
+// POST /api/v1/ai/cloud_revoke {"id":"<session id>"}: remove one Cloud MCP assistant. The roster in
+// GET /api/v1/ai/config changes only after the bridge confirms with a new snapshot.
+static esp_err_t api_ai_cloud_revoke_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 256, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr, false);
+  }
+  const cJSON *j_id = cJSON_GetObjectItemCaseSensitive(body, "id");
+  const char *id = (cJSON_IsString(j_id) && j_id->valuestring) ? j_id->valuestring : "";
+  cJSON *res = cJSON_CreateObject();
+  const char *status = nullptr;
+  if (id[0] == '\0' || strlen(id) >= sizeof(AiAppliance::CloudClientInfo::id)) {
+    cJSON_AddBoolToObject(res, "ok", false);
+    cJSON_AddStringToObject(res, "error", "invalid_id");
+    status = "400 Bad Request";
+  } else if (!AiAppliance::get_runtime_status().cloud_bridge_connected) {
+    cJSON_AddBoolToObject(res, "ok", false);
+    cJSON_AddStringToObject(res, "error", "cloud_bridge_offline");
+    status = "503 Service Unavailable";
+  } else if (!AiAppliance::revoke_cloud_client(id)) {
+    cJSON_AddBoolToObject(res, "ok", false);
+    cJSON_AddStringToObject(res, "error", "revoke_not_sent");
+    status = "502 Bad Gateway";
+  } else {
+    cJSON_AddBoolToObject(res, "ok", true);
+    cJSON_AddBoolToObject(res, "requested", true);
+  }
+  cJSON_Delete(body);
+  return status ? send_cjson_response(req, res, false, status) : send_cjson_response(req, res, false);
 }
 
 esp_err_t start() {
@@ -17245,23 +19161,11 @@ esp_err_t start() {
                                  .user_ctx = NULL};
   httpd_register_uri_handler(_server_handle, &uri_wifi_toggle);
 
-  httpd_uri_t uri_mesh_send_telem = {.uri = "/api/v1/meshtastic/send_telemetry",
-                                      .method = HTTP_GET,
-                                      .handler = mesh_telemetry_send_handler,
-                                      .user_ctx = NULL};
-  httpd_register_uri_handler(_server_handle, &uri_mesh_send_telem);
-
   httpd_uri_t uri_mesh_send_telem_post = {.uri = "/api/v1/meshtastic/send_telemetry",
                                            .method = HTTP_POST,
                                            .handler = mesh_telemetry_send_handler,
                                            .user_ctx = NULL};
   httpd_register_uri_handler(_server_handle, &uri_mesh_send_telem_post);
-
-  httpd_uri_t uri_mesh_send_alias = {.uri = "/api/v1/mesh/send_telemetry",
-                                      .method = HTTP_GET,
-                                      .handler = mesh_telemetry_send_handler,
-                                      .user_ctx = NULL};
-  httpd_register_uri_handler(_server_handle, &uri_mesh_send_alias);
 
   httpd_uri_t uri_mesh_send_alias_post = {.uri = "/api/v1/mesh/send_telemetry",
                                            .method = HTTP_POST,
@@ -17298,12 +19202,6 @@ esp_err_t start() {
                                           .handler = meshcore_config_handler,
                                           .user_ctx = NULL};
   httpd_register_uri_handler(_server_handle, &uri_meshcore_config_post);
-
-  httpd_uri_t uri_meshcore_send_telem_get = {.uri = "/api/v1/meshcore/send_telemetry",
-                                            .method = HTTP_GET,
-                                            .handler = meshcore_telemetry_send_handler,
-                                            .user_ctx = NULL};
-  httpd_register_uri_handler(_server_handle, &uri_meshcore_send_telem_get);
 
   httpd_uri_t uri_meshcore_send_telem_post = {.uri = "/api/v1/meshcore/send_telemetry",
                                              .method = HTTP_POST,
@@ -17454,6 +19352,12 @@ esp_err_t start() {
                                  .handler = api_ai_cloud_pair_handler,
                                  .user_ctx = NULL};
   httpd_register_uri_handler(_server_handle, &uri_api_ai_pair);
+
+  httpd_uri_t uri_api_ai_revoke = {.uri = "/api/v1/ai/cloud_revoke",
+                                   .method = HTTP_POST,
+                                   .handler = api_ai_cloud_revoke_handler,
+                                   .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_ai_revoke);
 
   httpd_uri_t uri_api_diag_boot = {.uri = "/api/v1/diagnostics/boot_log",
                                    .method = HTTP_GET,

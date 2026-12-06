@@ -34,3 +34,29 @@ message(STATUS "Firmware Project Version (esp_app_desc): ${PROJECT_VER}")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 project(wg1010_port)
+
+# ------------------------------------------------------------------------------
+# WebSocket client task stacks must live in PSRAM (internal DMA SRAM is scarce).
+# Must run AFTER project(): the IDF component manager restores pristine
+# managed_components/ sources during configure, so the patched copy is generated
+# into the build directory and swapped in as the component's source.
+# ------------------------------------------------------------------------------
+if(CONFIG_SPIRAM_FETCH_INSTRUCTIONS AND CONFIG_SPIRAM_RODATA)
+    idf_component_get_property(ws_client_dir espressif__esp_websocket_client COMPONENT_DIR)
+    idf_component_get_property(ws_client_lib espressif__esp_websocket_client COMPONENT_LIB)
+    set(ws_client_patch "${CMAKE_CURRENT_LIST_DIR}/tools/ws_psram_stack_patch.py")
+    set(ws_client_src "${ws_client_dir}/esp_websocket_client.c")
+    set(ws_client_gen "${CMAKE_BINARY_DIR}/wg1200_patched/esp_websocket_client.c")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ws_client_patch}" "${ws_client_src}")
+    execute_process(COMMAND "${PYTHON}" "${ws_client_patch}" "${ws_client_src}" "${ws_client_gen}"
+                    RESULT_VARIABLE ws_client_patch_result)
+    if(NOT ws_client_patch_result EQUAL 0)
+        message(FATAL_ERROR "esp_websocket_client PSRAM task-stack patch failed; refusing to build with WebSocket stacks in internal DMA SRAM")
+    endif()
+    get_target_property(ws_client_orig_sources ${ws_client_lib} SOURCES)
+    if(NOT "${ws_client_orig_sources}" MATCHES "esp_websocket_client\\.c$")
+        message(FATAL_ERROR "Unexpected esp_websocket_client sources: ${ws_client_orig_sources}")
+    endif()
+    set_property(TARGET ${ws_client_lib} PROPERTY SOURCES "${ws_client_gen}")
+    message(STATUS "esp_websocket_client: PSRAM task-stack source -> ${ws_client_gen}")
+endif()

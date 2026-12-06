@@ -1,6 +1,7 @@
 #include "ui/views/include/ui_view_settings.h"
 #include "const.h"
 #include "ui/resources/ui_resources.h"
+#include "ws/include/ai_appliance.h"
 namespace UiViewSettings
 {
 
@@ -21,9 +22,9 @@ View &View::create(lv_obj_t *parent)
 
 	// System section
 	_section_system.create(_self_lv_obj)
-		.size(SECTION_WIDTH, (5 * 62 + 30))
+		.size(SECTION_WIDTH, (6 * 62 + 30))
 		.align(LV_ALIGN_TOP_MID, 0, 0)
-		.set_title("System");	
+		.set_title("SYSTEM");	
 	_button_about.create(_section_system.self_lv_obj())
 		.size(SECTION_WIDTH, ITEM_HEIGHT)		
 		.set_title("About")
@@ -34,11 +35,12 @@ View &View::create(lv_obj_t *parent)
 				return;
 			}
 			lv_obj_t *tabview =  (lv_obj_t*) lv_event_get_user_data(event);
-			lv_obj_scroll_by(tabview, 0, -3*(4 * 62 + 30 + 6) - 62, LV_ANIM_ON);
+			// SYSTEM has 6 rows, WEATHER STATION and UNITS have 4 each: skip all three to reach ABOUT.
+			lv_obj_scroll_by(tabview, 0, -3*(4 * 62 + 30 + 6) - 2 * 62, LV_ANIM_ON);
 		}, parent)
 		.align(LV_ALIGN_TOP_MID, 0, 30);
 	lv_label_set_long_mode(_button_about.title_lbl().self_lv_obj(), LV_LABEL_LONG_WRAP);
-	lv_obj_set_width(_button_about.title_lbl().self_lv_obj(), SECTION_WIDTH - 70 - 10);
+	lv_obj_set_width(_button_about.title_lbl().self_lv_obj(), SECTION_WIDTH - 96);
 	_last_about_ip[0] = '\0';
 	_button_wifi_config.create(_section_system.self_lv_obj())
 		.size(SECTION_WIDTH, ITEM_HEIGHT)
@@ -52,13 +54,46 @@ View &View::create(lv_obj_t *parent)
 		.set_icon_source(&UiResources::icon_settings_claim)
 		.enable_top_separator()
 		.align_to(_button_wifi_config.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 0);
+	_button_connect_ai.create(_section_system.self_lv_obj())
+		.size(SECTION_WIDTH, ITEM_HEIGHT)
+		.set_title("Connect AI")
+		.set_icon_text("AI")
+		.enable_top_separator()
+		.set_cb([](lv_event_t *event) {
+			if(lv_event_get_code(event) != LV_EVENT_CLICKED)
+			{
+				return;
+			}
+			View *self = (View *) lv_event_get_user_data(event);
+			// Only posts a work item: the HTTPS request runs on the AI worker, never on this LVGL task.
+			// The worker then shows the code + QR + countdown overlay, or an error notice.
+			if(self == nullptr || !AiAppliance::request_cloud_pairing_async())
+			{
+				return;
+			}
+			self->_button_connect_ai.set_subtitle("Requesting code...");
+			if(self->_connect_ai_timer == nullptr)
+			{
+				self->_connect_ai_timer = lv_timer_create([](lv_timer_t *timer) {
+					View *view = (View *) timer->user_data;
+					if(AiAppliance::is_cloud_pairing_request_pending())
+					{
+						return;
+					}
+					view->_button_connect_ai.set_subtitle("");
+					view->_connect_ai_timer = nullptr;
+					lv_timer_del(timer);
+				}, 250, self);
+			}
+		}, this)
+		.align_to(_button_claim.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 0);
 	_dd_timezone.create(_section_system.self_lv_obj())
 		.size(SECTION_WIDTH, ITEM_HEIGHT)
 		.set_title("Time Zone")
 		.set_icon_source(&UiResources::icon_settings_timezone)
 		.set_options(timezone_opts)
 		.enable_top_separator()
-		.align_to(_button_claim.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 0);	
+		.align_to(_button_connect_ai.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 0);	
 	_dd_screen_dim.create(_section_system.self_lv_obj())
 		.size(SECTION_WIDTH, ITEM_HEIGHT)
 		.set_title("Screen Brightness")
@@ -71,7 +106,7 @@ View &View::create(lv_obj_t *parent)
 	_section_weather_station.create(_self_lv_obj)
 		.size(SECTION_WIDTH, (4 * 62 + 30))
 		.align_to(_section_system.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 6)
-		.set_title("Weather Station");
+		.set_title("WEATHER STATION");
 	_dd_ws_type.create(_section_weather_station.self_lv_obj())
 		.size(SECTION_WIDTH, ITEM_HEIGHT)
 		.set_title("Type")
@@ -106,12 +141,12 @@ View &View::create(lv_obj_t *parent)
 		// .enable_top_separator()
 		.align_to(_info_ws_status.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 0);
 	_cont_ws_sync_section.create(_section_weather_station.self_lv_obj())
-		.size(300, 170)
-		.color_bg(UI_COLOR_PRIMARY_DARK)
-		// .border_color(UI_COLOR_SECONDARY_DARK)
-		// .border_width(2)
-		.radius(9)
-		.align(LV_ALIGN_CENTER, 0, 0);
+		.size(320, 170)
+		.color_bg(lv_color_hex(WXM_HEX_SURFACE_2))
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
+		.border_width(1)
+		.radius(12)
+		.align(LV_ALIGN_CENTER, 0, 6);
 	_lbl_ws_sync_section_title.create(_cont_ws_sync_section.self_lv_obj())
 		.style(UiThemeWxm::get_style_heading_4())
 		.text_align(LV_TEXT_ALIGN_CENTER)
@@ -119,10 +154,11 @@ View &View::create(lv_obj_t *parent)
 		.align(LV_ALIGN_TOP_MID, 0, 15);
 	_icon_ws_sync_section_icon.create(_cont_ws_sync_section.self_lv_obj())		
 		.source(&UiResources::icon_settings_ws_sync_wrn)
+		.color(lv_color_hex(WXM_HEX_AMBER))
 		.align(LV_ALIGN_CENTER, 0, -5);
 	_lbl_ws_sync_section_msg.create(_cont_ws_sync_section.self_lv_obj())
 		.font(&lv_font_montserrat_14)
-		.color(UI_COLOR_SECONDARY_DARK)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text("Connect to the internet and wait for the settings ti sync.")
 		.align(LV_ALIGN_BOTTOM_MID, 0, -15);
@@ -131,7 +167,7 @@ View &View::create(lv_obj_t *parent)
 	_section_units.create(_self_lv_obj)
 		.size(SECTION_WIDTH, (4 * 62 + 30))
 		.align_to(_section_weather_station.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 6)
-		.set_title("Units");
+		.set_title("UNITS");
 	_dd_units_temperature.create(_section_units.self_lv_obj())
 		.size(SECTION_WIDTH, ITEM_HEIGHT)
 		.set_title("Temperature")
@@ -164,7 +200,7 @@ View &View::create(lv_obj_t *parent)
 	_section_about.create(_self_lv_obj)
 		.size(SECTION_WIDTH, 506)
 		.align_to(_section_units.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 6)
-		.set_title("About");
+		.set_title("ABOUT");
 	_info_sn.create(_section_about.self_lv_obj())
 		.size(SECTION_WIDTH, ITEM_HEIGHT)
 		.set_title("Serial Number")
@@ -212,6 +248,7 @@ View &View::realign_children()
 	_section_system.realign();
 	_button_about.realign();
 	_button_wifi_config.realign();
+	_button_connect_ai.realign();
 	_dd_timezone.realign();
 	_dd_screen_dim.realign();
 
@@ -250,10 +287,9 @@ void View::set_about_title(const char *ip)
 		{
 			strncpy(_last_about_ip, ip, sizeof(_last_about_ip) - 1);
 			_last_about_ip[sizeof(_last_about_ip) - 1] = '\0';
-			char buff[64];
-			snprintf(buff, sizeof(buff), "Web UI: %s", ip);
 			_button_about.set_title_font(&lv_font_montserrat_18);
-			_button_about.set_title(buff);
+			_button_about.set_title("Web UI");
+			_button_about.set_subtitle(ip);
 		}
 	}
 	else
@@ -263,6 +299,7 @@ void View::set_about_title(const char *ip)
 			_last_about_ip[0] = '\0';
 			_button_about.set_title_font(&lv_font_montserrat_18);
 			_button_about.set_title("About");
+			_button_about.set_subtitle("");
 		}
 	}
 }

@@ -1594,7 +1594,9 @@ RetResult handle_remote_settings()
 			Settings::set_cloud_ws_sn(cloud_sn, sizeof(cloud_sn));
 			Settings::set_cloud_ws_id((int64_t)cloud_id);
 			Settings::set_cloud_ws_valid(true);
-			if(!Settings::local_ws_profile_ready())
+			if(!Settings::local_ws_profile_ready() &&
+			   Settings::get_pair_mode() != PairMode::PAIR_MODE_OFF &&
+			   !WsHandler::is_scan_active())
 			{
 				Settings::set_pair_mode(PairMode::PAIR_MODE_CLOUD);
 				Settings::set_pair_source(PairSource::PAIR_SOURCE_CLOUD);
@@ -1630,7 +1632,9 @@ RetResult handle_remote_settings()
 					Settings::set_cloud_ws_type(WsType::WS_TYPE_1001);
 					Settings::set_cloud_ws_id((int64_t)cloud_id);
 					Settings::set_cloud_ws_valid(true);
-					if(!Settings::local_ws_profile_ready())
+					if(!Settings::local_ws_profile_ready() &&
+					   Settings::get_pair_mode() != PairMode::PAIR_MODE_OFF &&
+					   !WsHandler::is_scan_active())
 					{
 						Settings::set_pair_mode(PairMode::PAIR_MODE_CLOUD);
 						Settings::set_pair_source(PairSource::PAIR_SOURCE_CLOUD);
@@ -1665,7 +1669,9 @@ RetResult handle_remote_settings()
 					}
 					Settings::set_cloud_ws_id((int64_t)cloud_id);
 					Settings::set_cloud_ws_valid(true);
-					if(!Settings::local_ws_profile_ready())
+					if(!Settings::local_ws_profile_ready() &&
+					   Settings::get_pair_mode() != PairMode::PAIR_MODE_OFF &&
+					   !WsHandler::is_scan_active())
 					{
 						Settings::set_pair_mode(PairMode::PAIR_MODE_CLOUD);
 						Settings::set_pair_source(PairSource::PAIR_SOURCE_CLOUD);
@@ -1813,6 +1819,7 @@ RetResult handle_remote_settings()
 			Settings::set_last_scan_id(req_id);
 			Settings::commit_blocking();
 			WsHandler::apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, scan_target_type);
+			WsHandler::set_fallback_phase(WsHandler::AutoFallbackPhase::PHASE_MANUAL);
 		}
 	}
 
@@ -1917,6 +1924,25 @@ RetResult handle_remote_settings()
 	else
 	{
 		ESP_LOGW(TAG, "No %s key", RS_KEY_DEV_NAME);
+	}
+
+	// Open Edition declared by ThingsBoard. Only an explicit JSON bool changes
+	// the stored value: an absent key (or any non-bool value) means "no change",
+	// so a partial attribute response can never silently revert the edition.
+	if(shared_attr[RS_KEY_OPEN_EDITION].is<bool>())
+	{
+		const bool tb_open = shared_attr[RS_KEY_OPEN_EDITION].as<bool>();
+		if(Settings::get_tb_open_edition() != tb_open)
+		{
+			Settings::set_tb_open_edition(tb_open);
+			ESP_LOGI(TAG, "tb_open_edition changed: %s -> %s (edition now '%s', unlocked=%s)",
+				tb_open ? "false" : "true", tb_open ? "true" : "false",
+				Settings::get_edition_str(), Settings::is_unlocked() ? "true" : "false");
+		}
+	}
+	else if(shared_attr.containsKey(RS_KEY_OPEN_EDITION))
+	{
+		ESP_LOGW(TAG, "Key %s present but not a bool, ignoring", RS_KEY_OPEN_EDITION);
 	}
 
 	Settings::commit();

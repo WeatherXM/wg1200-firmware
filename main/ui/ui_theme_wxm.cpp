@@ -15,10 +15,10 @@ namespace UiThemeWxm
  *      DEFINES
  *********************/
 #define COLOR_SCR     UI_COLOR_BG_DARK
-#define COLOR_WHITE   lv_color_white()
-#define COLOR_LIGHT   lv_palette_lighten(LV_PALETTE_GREY, 2)
-#define COLOR_DARK    lv_palette_main(LV_PALETTE_GREY)
-#define COLOR_DIM     lv_palette_darken(LV_PALETTE_GREY, 2)
+#define COLOR_WHITE   lv_color_hex(WXM_HEX_TEXT)
+#define COLOR_LIGHT   lv_color_hex(WXM_HEX_TEXT_2)
+#define COLOR_DARK    lv_color_hex(WXM_HEX_BORDER)
+#define COLOR_DIM     lv_color_hex(WXM_HEX_TEXT_3)
 #define SCROLLBAR_WIDTH     2
 
 /**********************
@@ -76,28 +76,25 @@ lv_style_t _style_obj_basic;
 
 static void custom_styles_init(void)
 {
-	// TODO: Dark/light on init or dynamic?
-	// TODO: Color set
-
 	lv_style_init(&_style_heading_1);
 	lv_style_set_text_font(&_style_heading_1, &UiResources::ui_font_montserrat_42_bold);
-	lv_style_set_text_color(&_style_heading_1, lv_color_make(255, 255, 255));
+	lv_style_set_text_color(&_style_heading_1, UI_TEXT_COLOR_LIGHT);
 
 	lv_style_init(&_style_heading_2);
 	lv_style_set_text_font(&_style_heading_2, &UiResources::ui_font_montserrat_34_bold);
-	lv_style_set_text_color(&_style_heading_2, lv_color_make(255, 255, 255));
+	lv_style_set_text_color(&_style_heading_2, UI_TEXT_COLOR_LIGHT);
 
 	lv_style_init(&_style_heading_3);
 	lv_style_set_text_font(&_style_heading_3, &lv_font_montserrat_20);
-	lv_style_set_text_color(&_style_heading_3, lv_color_make(255, 255, 255));
+	lv_style_set_text_color(&_style_heading_3, UI_TEXT_COLOR_LIGHT);
 
 	lv_style_init(&_style_heading_4);
 	lv_style_set_text_font(&_style_heading_4, &lv_font_montserrat_18);
-	lv_style_set_text_color(&_style_heading_4, lv_color_make(255, 255, 255));
+	lv_style_set_text_color(&_style_heading_4, UI_TEXT_COLOR_LIGHT);
 
 	lv_style_init(&_style_heading_5);
 	lv_style_set_text_font(&_style_heading_5, &lv_font_montserrat_16);
-	lv_style_set_text_color(&_style_heading_5, lv_color_make(255, 255, 255));
+	lv_style_set_text_color(&_style_heading_5, UI_TEXT_COLOR_LIGHT);
 
 	lv_style_reset(&_style_obj_basic);
 }
@@ -112,45 +109,40 @@ static void style_init(void)
 	style_init_reset(&styles->scr);
 	lv_style_set_bg_opa(&styles->scr, LV_OPA_COVER);
 	lv_style_set_bg_color(&styles->scr, COLOR_SCR);
-	lv_style_set_text_color(&styles->scr, COLOR_DIM);
+	lv_style_set_text_color(&styles->scr, COLOR_LIGHT);
 
 
 	style_init_reset(&styles->transp);
 	lv_style_set_bg_opa(&styles->transp, LV_OPA_TRANSP);
 
 	style_init_reset(&styles->msgbox);
-	lv_style_set_radius(&styles->msgbox, UI_ITEM_RADIUS);
-	lv_style_set_bg_color(&styles->msgbox, UI_COLOR_BG_DARK);
+	lv_style_set_radius(&styles->msgbox, 16);
+	lv_style_set_bg_color(&styles->msgbox, UI_COLOR_PRIMARY_DARK);
 	lv_style_set_text_font(&styles->msgbox, &lv_font_montserrat_20);
-	lv_style_set_text_color(&styles->msgbox, lv_color_white());
+	lv_style_set_text_color(&styles->msgbox, UI_TEXT_COLOR_LIGHT);
 	lv_style_set_text_align(&styles->msgbox, LV_TEXT_ALIGN_CENTER);
 	lv_style_set_bg_opa(&styles->msgbox, LV_OPA_COVER);
 	lv_style_set_border_width(&styles->msgbox, 1);
-	lv_style_set_border_color(&styles->msgbox, UI_COLOR_SECONDARY_DARK);
-	lv_style_set_shadow_width(&styles->msgbox, 30);
-	lv_style_set_shadow_spread(&styles->msgbox, 0);
-	lv_style_set_shadow_color(&styles->msgbox, UI_COLOR_SECONDARY_DARK);
-	lv_style_set_shadow_opa(&styles->msgbox, LV_OPA_50);
-	lv_style_set_max_width(&styles->msgbox, 350);
+	lv_style_set_border_color(&styles->msgbox, lv_color_hex(WXM_HEX_CYAN_BORDER));
+	lv_style_set_shadow_width(&styles->msgbox, 0);
+	lv_style_set_max_width(&styles->msgbox, 380);
 	lv_style_set_pad_row(&styles->msgbox, 20);
 	lv_style_set_pad_column(&styles->msgbox, 20);
 	lv_style_set_align(&styles->msgbox, LV_ALIGN_CENTER);
-	lv_style_set_pad_all(&styles->msgbox, 30);
+	lv_style_set_pad_all(&styles->msgbox, 26);
 
 	style_init_reset(&styles->msgbox_items);
 	lv_style_set_align(&styles->msgbox_items, LV_ALIGN_CENTER);
 
 	style_init_reset(&styles->msgbox_btn_matrix);
-	lv_style_set_pad_column(&styles->msgbox_btn_matrix, 20);
+	lv_style_set_pad_column(&styles->msgbox_btn_matrix, 16);
 
 	style_init_reset(&styles->msgbox_btn);
-	lv_style_set_pad_all(&styles->msgbox_btn, 20);
-	lv_style_set_radius(&styles->msgbox_btn, UI_ITEM_RADIUS);
-	// lv_style_set_bg_color(&styles->msgbox_btn, UI_COLOR_PRIMARY_DARK);
+	lv_style_set_pad_all(&styles->msgbox_btn, 16);
+	lv_style_set_radius(&styles->msgbox_btn, 10);
 	lv_style_set_bg_color(&styles->msgbox_btn, UI_COLOR_SECONDARY_DARK);
 	lv_style_set_text_font(&styles->msgbox_btn, &lv_font_montserrat_18);
-	// lv_style_set_text_color(&styles->msgbox_btn, lv_color_white());
-	lv_style_set_text_color(&styles->msgbox_btn, lv_color_black());
+	lv_style_set_text_color(&styles->msgbox_btn, UI_COLOR_BG_DARK);
 	lv_style_set_text_align(&styles->msgbox_btn, LV_TEXT_ALIGN_CENTER);
 	lv_style_set_bg_opa(&styles->msgbox_btn, LV_OPA_COVER);
 	// lv_style_set_border_width(&styles->msgbox_btn, 1);
@@ -250,17 +242,17 @@ lv_style_t *get_style_obj_basic()
 
 lv_color_t get_color_pos()
 {
-	return lv_color_make(0, 230, 118);
+	return lv_color_hex(WXM_HEX_GREEN);
 }
 
 lv_color_t get_color_warn()
 {
-	return lv_color_make(255, 171, 73);
+	return lv_color_hex(WXM_HEX_AMBER);
 }
 
 lv_color_t get_color_neg()
 {
-	return lv_color_make(255, 23, 68);
+	return lv_color_hex(WXM_HEX_RED);
 }
 
 bool lv_theme_basic_is_inited(void)

@@ -1,6 +1,8 @@
 #include "ui/views/include/ui_view_sniffer.h"
+#include <cmath>
 #include <ctime>
 #include "settings.h"
+#include "ui/resources/ui_resources.h"
 #include "units.h"
 #include "wifi.h"
 #include "ws/include/ws_data.h"
@@ -77,7 +79,7 @@ View &View::create(lv_obj_t *parent)
 		.clickable(false)
 		.align(LV_ALIGN_BOTTOM_MID, 0, 0);
 	_view_settings.create(_tab_settings)
-		.size(UI_SCREEN_WIDTH, 1364)
+		.size(UI_SCREEN_WIDTH, 1426) // +62: Settings -> Connect AI row in SYSTEM
 		// .clickable(false)
 		.align(LV_ALIGN_TOP_MID, 0, 0);
 	_view_crypto.create(_tab_crypto)
@@ -87,29 +89,29 @@ View &View::create(lv_obj_t *parent)
 
 	_view_context = this;
 
-	// AI Assistant Quick Action pill button in the top status bar area
-	// Hidden when AI bridges are disabled so stock fleet UX stays completely untouched.
-	_btn_ai_quick = lv_btn_create(_self_lv_obj);
-	lv_obj_set_size(_btn_ai_quick, 40, 22);
-	lv_obj_align(_btn_ai_quick, LV_ALIGN_TOP_RIGHT, -110, 4);
-	lv_obj_set_style_bg_color(_btn_ai_quick, lv_color_hex(0x0284C7), 0);
-	lv_obj_set_style_bg_opa(_btn_ai_quick, LV_OPA_80, 0);
-	lv_obj_set_style_border_color(_btn_ai_quick, lv_color_hex(0x38BDF8), 0);
-	lv_obj_set_style_border_width(_btn_ai_quick, 1, 0);
-	lv_obj_set_style_radius(_btn_ai_quick, 11, 0);
+	// Borderless status-bar AI indicator: #00F5A0 green when connected, #5B6B80 muted when disconnected/off.
+	_btn_ai_quick = lv_obj_create(_self_lv_obj);
+	lv_obj_remove_style_all(_btn_ai_quick);
+	lv_obj_set_size(_btn_ai_quick, 30, UI_SNIFFER_STATUSBAR_HEIGHT);
+	lv_obj_align(_btn_ai_quick, LV_ALIGN_TOP_RIGHT, -108, 0);
+	lv_obj_set_style_bg_opa(_btn_ai_quick, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(_btn_ai_quick, 0, 0);
+	lv_obj_set_style_outline_width(_btn_ai_quick, 0, 0);
+	lv_obj_set_style_shadow_width(_btn_ai_quick, 0, 0);
 	lv_obj_set_style_pad_all(_btn_ai_quick, 0, 0);
+	lv_obj_clear_flag(_btn_ai_quick, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(_btn_ai_quick, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(_btn_ai_quick, [](lv_event_t *e) {
 		if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
 			AiAppliance::open_quick_action_drawer();
 		}
 	}, LV_EVENT_CLICKED, NULL);
-	lv_obj_t *lbl_ai = lv_label_create(_btn_ai_quick);
-	lv_label_set_text(lbl_ai, "AI");
-	lv_obj_set_style_text_color(lbl_ai, lv_color_hex(0xFFFFFF), 0);
-	lv_obj_center(lbl_ai);
-	if (!AiAppliance::is_active()) {
-		lv_obj_add_flag(_btn_ai_quick, LV_OBJ_FLAG_HIDDEN);
-	}
+	_lbl_ai_quick = lv_label_create(_btn_ai_quick);
+	lv_label_set_text(_lbl_ai_quick, "AI");
+	lv_obj_set_style_text_font(_lbl_ai_quick, &UiResources::ui_font_montserrat_20_bold, 0);
+	lv_obj_center(_lbl_ai_quick);
+	_last_ai_conn_state = -1;
+	update_ai_button_visibility(AiAppliance::is_active());
 
 	_layer_popups = lv_obj_create(_self_lv_obj); // Keep it safe. That's the top-most layer of the sniffer view!
 	lv_obj_remove_style_all(_layer_popups);
@@ -161,43 +163,69 @@ void View::update_icon(UiTypes::WeatherIconType icon)
 	_view_tiles.update_icon(icon);
 }
 
+static void format_precip_val(float val, char *out, size_t out_sz)
+{
+	if(val <= 0.0f || !std::isfinite(val))
+	{
+		snprintf(out, out_sz, "0.0");
+	}
+	else if(val > 99.9f)
+	{
+		snprintf(out, out_sz, "%.0f", val);
+	}
+	else
+	{
+		snprintf(out, out_sz, "%.1f", val);
+	}
+}
+
+void View::refresh_detailed_precip_footer()
+{
+	char footer[48];
+	if(!_has_precip_live && !_has_precip_rate_max)
+	{
+		snprintf(footer, sizeof(footer), "%s", UI_VALUES_DEFAULT);
+	}
+	else
+	{
+		float live_r = _has_precip_live ? _last_precip_rate : 0.0f;
+		float max_r = _has_precip_rate_max
+			? Units::convert_precip(_last_precip_rate_max_mm, Settings::get_precip_unit())
+			: live_r;
+		if(live_r > max_r)
+		{
+			max_r = live_r;
+		}
+		char live_s[12];
+		char max_s[12];
+		format_precip_val(live_r, live_s, sizeof(live_s));
+		format_precip_val(max_r, max_s, sizeof(max_s));
+		snprintf(footer, sizeof(footer), "#E6EDF3 %s# " LV_SYMBOL_UP " #E6EDF3 %s# %s/h",
+			live_s, max_s, _last_precip_units);
+	}
+	UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(),
+		UiTypes::SimpleTileType::PRECIP_DAILY, NULL, NULL, footer);
+}
+
 void View::update_precip(float daily, float rate)
 {
-	char daily_buff[10];
-	if(daily == 0.0f)
-	{
-		snprintf(daily_buff, sizeof(daily_buff), "0.0");
-	}
-	else if(daily > 99.9f)
-	{
-		snprintf(daily_buff, sizeof(daily_buff), "%.0f", daily);
-	}
-	else
-	{
-		snprintf(daily_buff, sizeof(daily_buff), "%.1f", daily);
-	}
+	_last_precip_rate = rate;
+	_has_precip_live = true;
 
-	char rate_buff[10];
-	if(rate == 0.0f)
-	{
-		snprintf(rate_buff, sizeof(rate_buff), "0.0");
-	}
-	else if(rate > 99.9f)
-	{
-		snprintf(rate_buff, sizeof(rate_buff), "%.0f", rate);
-	}
-	else
-	{
-		snprintf(rate_buff, sizeof(rate_buff), "%.1f", rate);
-	}
+	char daily_buff[12];
+	format_precip_val(daily, daily_buff, sizeof(daily_buff));
+
+	char rate_buff[12];
+	format_precip_val(rate, rate_buff, sizeof(rate_buff));
 
 	// Screen 2 (Tiles view with big temperature icon): Shows live Rain Rate
 	UiTypes::SimpleTile::update_per_type(_view_tiles.get_simple_tiles_array(), _view_tiles.get_simple_tiles_array_len(), 
 		UiTypes::SimpleTileType::PRECIP_RATE, (char *)UI_SIMPLE_TILE_PRECIP_RATE_TITLE, rate_buff, NULL);
 
-	// Screen 3 (Detailed view with charts): Shows cumulative Daily Rain
+	// Screen 3 (Detailed view with charts): Shows cumulative Daily Rain + live/max rate footer
 	UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
 		UiTypes::SimpleTileType::PRECIP_DAILY, NULL, daily_buff, NULL);
+	refresh_detailed_precip_footer();
 
 	_view_crypto.update_precip(daily, rate);
 }
@@ -209,32 +237,45 @@ void View::update_precip_rate(float rate)
 
 void View::update_precip_units(char *units)
 {
+	if(units != NULL && units[0] != '\0')
+	{
+		strncpy(_last_precip_units, units, sizeof(_last_precip_units) - 1);
+		_last_precip_units[sizeof(_last_precip_units) - 1] = '\0';
+	}
+
 	char rate_units[16];
-	snprintf(rate_units, sizeof(rate_units), "%s/h", units);
+	snprintf(rate_units, sizeof(rate_units), "%s/h", _last_precip_units);
 
 	// Screen 2 (Tiles): mm/h or in/h
 	UiTypes::SimpleTile::update_per_type(_view_tiles.get_simple_tiles_array(), _view_tiles.get_simple_tiles_array_len(), 
 		UiTypes::SimpleTileType::PRECIP_RATE, NULL, NULL, rate_units);
 
-	// Screen 3 (Detailed): Daily Rain (mm) or Daily Rain (in)
-	char daily_title[32];
-	snprintf(daily_title, sizeof(daily_title), "Daily Rain (%s)", units);
-	UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
-		UiTypes::SimpleTileType::PRECIP_DAILY, daily_title, NULL, NULL);
+	// Screen 3 (Detailed): keep DAILY RAIN bullet header, update inline unit ("mm"/"in") & single-line rate/max footer
+	UiTypes::SimpleTile **det_tiles = _view_detailed.get_simple_tiles_array();
+	uint16_t det_len = _view_detailed.get_simple_tiles_array_len();
+	for(uint16_t i = 0; i < det_len; i++)
+	{
+		if(det_tiles[i]->get_type() == UiTypes::SimpleTileType::PRECIP_DAILY)
+		{
+			det_tiles[i]->title(UI_SIMPLE_TILE_PRECIP_DAILY_TITLE);
+			det_tiles[i]->inline_unit(_last_precip_units);
+		}
+	}
+	refresh_detailed_precip_footer();
 
-	_view_crypto.update_precip_units(units);
+	_view_crypto.update_precip_units(_last_precip_units);
 }
 
 void View::update_daily_extremes(const WsData::DailyExtremes &extremes)
 {
-	char buf[32];
+	char buf[64];
 
 	// 1. Temperature min/max on TempDualTile
 	if(!isnan(extremes.temp_min) && !isnan(extremes.temp_max))
 	{
 		float t_min = Units::convert_temp(extremes.temp_min, Settings::get_temp_unit());
 		float t_max = Units::convert_temp(extremes.temp_max, Settings::get_temp_unit());
-		snprintf(buf, sizeof(buf), LV_SYMBOL_DOWN " %.1f°  " LV_SYMBOL_UP " %.1f°", t_min, t_max);
+		snprintf(buf, sizeof(buf), LV_SYMBOL_DOWN " #E6EDF3 %.1f°#  " LV_SYMBOL_UP " #E6EDF3 %.1f°#", t_min, t_max);
 		_view_detailed.update_temp_min_max(buf);
 	}
 	else
@@ -247,7 +288,7 @@ void View::update_daily_extremes(const WsData::DailyExtremes &extremes)
 	{
 		float g_max = Units::convert_wind_speed(extremes.wind_gust_max, Settings::get_wind_speed_unit());
 		const WindSpeedUnitDesc *wind_desc = Units::get_wind_speed_unit_desc(nullptr, Settings::get_wind_speed_unit());
-		snprintf(buf, sizeof(buf), "Max " LV_SYMBOL_UP " %.*f %s", g_max == 0.0f ? 0 : 1, g_max, wind_desc ? wind_desc->symbol : "");
+		snprintf(buf, sizeof(buf), "Max " LV_SYMBOL_UP " #E6EDF3 %.*f %s#", g_max == 0.0f ? 0 : 1, g_max, wind_desc ? wind_desc->symbol : "");
 		_view_detailed.update_wind_peak_gust(buf);
 	}
 	else
@@ -260,7 +301,7 @@ void View::update_daily_extremes(const WsData::DailyExtremes &extremes)
 	{
 		float p_min = Units::convert_press(extremes.pressure_min, Settings::get_press_unit());
 		float p_max = Units::convert_press(extremes.pressure_max, Settings::get_press_unit());
-		snprintf(buf, sizeof(buf), LV_SYMBOL_DOWN " %.1f  " LV_SYMBOL_UP " %.1f", p_min, p_max);
+		snprintf(buf, sizeof(buf), LV_SYMBOL_DOWN " #E6EDF3 %.1f#  " LV_SYMBOL_UP " #E6EDF3 %.1f#", p_min, p_max);
 		UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
 			UiTypes::SimpleTileType::PRESSURE, NULL, NULL, buf);
 	}
@@ -268,25 +309,27 @@ void View::update_daily_extremes(const WsData::DailyExtremes &extremes)
 	// 4. Humidity min/max on SimpleTile HUMIDITY
 	if(!isnan(extremes.hum_min) && !isnan(extremes.hum_max))
 	{
-		snprintf(buf, sizeof(buf), LV_SYMBOL_DOWN " %.0f%%  " LV_SYMBOL_UP " %.0f%%", extremes.hum_min, extremes.hum_max);
+		snprintf(buf, sizeof(buf), LV_SYMBOL_DOWN " #E6EDF3 %.0f%%#  " LV_SYMBOL_UP " #E6EDF3 %.0f%%#", extremes.hum_min, extremes.hum_max);
 		UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
 			UiTypes::SimpleTileType::HUMIDITY, NULL, NULL, buf);
 	}
 
-	// 5. Daily Rain peak rate on SimpleTile PRECIP_DAILY
+	// 5. Daily Rain live rate + peak rate single-line footer on SimpleTile PRECIP_DAILY
 	if(!isnan(extremes.precip_rate_max))
 	{
-		float r_max = Units::convert_precip(extremes.precip_rate_max, Settings::get_precip_unit());
-		const PrecipUnitDesc *p_desc = Units::get_precip_unit_desc(nullptr, Settings::get_precip_unit());
-		snprintf(buf, sizeof(buf), "Max " LV_SYMBOL_UP " %.1f%s/h", r_max, p_desc ? p_desc->symbol : "");
-		UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
-			UiTypes::SimpleTileType::PRECIP_DAILY, NULL, NULL, buf);
+		_last_precip_rate_max_mm = extremes.precip_rate_max;
+		_has_precip_rate_max = true;
 	}
+	else
+	{
+		_has_precip_rate_max = false;
+	}
+	refresh_detailed_precip_footer();
 
 	// 6. UV Index peak on SimpleTile UV_INDEX
 	if(extremes.uv_max > 0 || extremes.has_data)
 	{
-		snprintf(buf, sizeof(buf), "Max " LV_SYMBOL_UP " %u", extremes.uv_max);
+		snprintf(buf, sizeof(buf), "Max " LV_SYMBOL_UP " #E6EDF3 %u#", extremes.uv_max);
 		UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
 			UiTypes::SimpleTileType::UV_INDEX, NULL, NULL, buf);
 	}
@@ -294,7 +337,7 @@ void View::update_daily_extremes(const WsData::DailyExtremes &extremes)
 	// 7. Solar irradiance peak on SimpleTile IRRADIANCE
 	if(!isnan(extremes.solar_rad_max))
 	{
-		snprintf(buf, sizeof(buf), "Max " LV_SYMBOL_UP " %.0f", extremes.solar_rad_max);
+		snprintf(buf, sizeof(buf), "Max " LV_SYMBOL_UP " #E6EDF3 %.0f#", extremes.solar_rad_max);
 		UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
 			UiTypes::SimpleTileType::IRRADIANCE, NULL, NULL, buf);
 	}
@@ -330,10 +373,10 @@ void View::update_wind_dir(uint16_t wind_dir)
 
 void View::update_wind_speed_and_gust(float wind_spd, float wind_gust)
 {
-	char buff[15];
+	char buff[32];
 	int wind_spd_decimals = wind_spd == 0.0f ? 0 : 1;
 	int wind_gust_decimals = wind_gust == 0.0f ? 0 : 1;
-	snprintf(buff, sizeof(buff), "%.*f \\ %.*f", wind_spd_decimals, wind_spd, wind_gust_decimals, wind_gust);
+	snprintf(buff, sizeof(buff), "%.*f #5B6B80 /# %.*f", wind_spd_decimals, wind_spd, wind_gust_decimals, wind_gust);
 	_view_detailed.update_wind_dual(buff);
 	_view_detailed.update_wind_chart(wind_spd, wind_gust);
 
@@ -409,11 +452,9 @@ void View::update_pressure_units(char *units)
 	UiTypes::SimpleTile::update_per_type(_view_tiles.get_simple_tiles_array(), _view_tiles.get_simple_tiles_array_len(), 
 		UiTypes::SimpleTileType::PRESSURE, NULL, NULL, units);
 
-	// Screen 3 (Detailed): units in title, bottom row is min/max
-	char press_title[32];
-	snprintf(press_title, sizeof(press_title), "Pressure (%s)", units);
+	// Screen 3 (Detailed): keep colored bullet PRESSURE header, bottom row is min/max
 	UiTypes::SimpleTile::update_per_type(_view_detailed.get_simple_tiles_array(), _view_detailed.get_simple_tiles_array_len(), 
-		UiTypes::SimpleTileType::PRESSURE, press_title, NULL, NULL);
+		UiTypes::SimpleTileType::PRESSURE, (char *)UI_SIMPLE_TILE_PRESSURE_TITLE, NULL, NULL);
 }
 
 void View::update_irradiance(float irr)
@@ -438,7 +479,9 @@ void View::update_uv(uint8_t uv)
 
 void View::empty_weather_content()
 {
-	_view_detailed.update_wind_dual("--\\--");
+	_has_precip_live = false;
+	_has_precip_rate_max = false;
+	_view_detailed.update_wind_dual((char *)"-- #5B6B80 /# --");
 	_view_detailed.update_wind_dual_dir(UI_VALUES_DEFAULT);
 	_view_detailed.update_temp(UI_VALUES_DEFAULT);
 	_view_detailed.update_feels_like(UI_VALUES_DEFAULT);
@@ -630,15 +673,17 @@ lv_obj_t * View::get_popups_layer()
 
 void View::update_ai_button_visibility(bool visible)
 {
-	if(_btn_ai_quick != nullptr)
+	(void)visible;
+	if(_btn_ai_quick != nullptr && _lbl_ai_quick != nullptr)
 	{
-		if(visible)
+		lv_obj_clear_flag(_btn_ai_quick, LV_OBJ_FLAG_HIDDEN);
+		AiAppliance::RuntimeStatus st = AiAppliance::get_runtime_status();
+		int8_t conn = (st.openclaw_connected || st.cloud_bridge_connected) ? 1 : 0;
+		if(conn != _last_ai_conn_state)
 		{
-			lv_obj_clear_flag(_btn_ai_quick, LV_OBJ_FLAG_HIDDEN);
-		}
-		else
-		{
-			lv_obj_add_flag(_btn_ai_quick, LV_OBJ_FLAG_HIDDEN);
+			_last_ai_conn_state = conn;
+			lv_obj_set_style_text_color(_lbl_ai_quick,
+				conn ? lv_color_hex(WXM_HEX_GREEN) : lv_color_hex(WXM_HEX_TEXT_3), 0);
 		}
 	}
 }

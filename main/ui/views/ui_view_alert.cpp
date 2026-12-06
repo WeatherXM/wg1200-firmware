@@ -50,30 +50,26 @@ View &View::create(lv_obj_t *parent)
 	lv_obj_remove_style_all(_self_lv_obj);
 	lv_obj_add_flag(_self_lv_obj, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_clear_flag(_self_lv_obj, LV_OBJ_FLAG_CLICKABLE);
-	size(370, 260).border_width(3).radius(UI_ITEM_RADIUS).align(LV_ALIGN_CENTER, 0, 12);	
-	color_bg(lv_color_hex(0x3D3125)).border_color(lv_color_hex(0xFFAB49));
+	size(370, 260).border_width(1).radius(16).align(LV_ALIGN_CENTER, 0, 12);	
+	color_bg(lv_color_hex(WXM_HEX_SURFACE)).border_color(lv_color_hex(WXM_HEX_AMBER_BORDER));
 	_icon.create(_self_lv_obj).align(LV_ALIGN_TOP_MID, 0, 35);
 	_lbl_title
 		.create(_self_lv_obj)
-		// .text(_title)		
 		.style(UiThemeWxm::get_style_heading_2())
 		.text_align(LV_TEXT_ALIGN_CENTER)
-		.color(lv_color_hex(0xFEFBFF))
+		.color(UI_TEXT_COLOR_LIGHT)
 		.align(LV_ALIGN_TOP_MID, 0, 105);
 	_lbl_msg
 		.create(_self_lv_obj)
-		// .text(_msg)		
 		.style(UiThemeWxm::get_style_heading_5())
 		.text_align(LV_TEXT_ALIGN_CENTER)
-		.color(lv_color_hex(0xFEFBFF))
+		.color(UI_TEXT_COLOR_MUTED)
 		.align_to(_lbl_title.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 7);
 	lv_label_set_long_mode(_lbl_msg.self_lv_obj(), LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(_lbl_msg.self_lv_obj(), 340);
 	_button_x.create(_self_lv_obj)		
 		.icon(&UiResources::icon_alert_close)
 		.size(70, 70)
-		// .border_width(1)
-		// .border_color(lv_color_white())
 		.set_cb([](lv_event_t *event) {
 			lv_event_code_t  event_code = lv_event_get_code(event);		
 			UiViewAlert::View *alert_obj =  (UiViewAlert::View*) lv_event_get_user_data(event);
@@ -86,13 +82,12 @@ View &View::create(lv_obj_t *parent)
 		}, this)
 		.align(LV_ALIGN_TOP_RIGHT, 0, 0);
 	_button_action.create(_self_lv_obj)
-		.size(165, 40)
-		.radius(8)
-		.color_bg(lv_color_hex(0x0D47A1))
-		.color_bg_clicked(lv_color_hex(0x1565C0))
-		.border_width(1)
-		.border_color(lv_color_hex(0x64B5F6))
-		.color_title(lv_color_hex(0xFEFBFF))
+		.size(165, 42)
+		.radius(10)
+		.color_bg(lv_color_hex(WXM_HEX_CYAN))
+		.color_bg_clicked(lv_color_hex(WXM_HEX_CYAN_BORDER))
+		.border_width(0)
+		.color_title(lv_color_hex(WXM_HEX_BG))
 		.title((char *)"Mount SD")
 		.set_cb([](lv_event_t *event) {
 			if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
@@ -120,23 +115,24 @@ View &View::type(AlertType type)
 	switch(_type)
 	{
 	case AlertType::INFO:
-		color_bg(lv_color_hex(0x31364A)).border_color(UI_COLOR_SECONDARY_DARK);
-		_color = lv_color_hex(0x31364A);
+		color_bg(lv_color_hex(WXM_HEX_SURFACE)).border_color(lv_color_hex(WXM_HEX_CYAN_BORDER));
+		_icon.color(lv_color_hex(WXM_HEX_CYAN));
+		_color = lv_color_hex(WXM_HEX_SURFACE);
 		break;
 	case AlertType::WARNING:
-		color_bg(lv_color_hex(0x3D3125)).border_color(lv_color_hex(0xFFAB49));
-		_icon.color(lv_color_hex(0xFFAB49));
-		_color = lv_color_hex(0x3D3125);
+		color_bg(lv_color_hex(WXM_HEX_AMBER_TINT)).border_color(lv_color_hex(WXM_HEX_AMBER_BORDER));
+		_icon.color(lv_color_hex(WXM_HEX_AMBER));
+		_color = lv_color_hex(WXM_HEX_AMBER_TINT);
 		break;
 	case AlertType::ERROR:
-		color_bg(lv_color_hex(0x3D1A25)).border_color(lv_color_hex(0xFF1744));
-		_icon.color(lv_color_hex(0xFF1744));
-		_color = lv_color_hex(0x3D1A25);
+		color_bg(lv_color_hex(WXM_HEX_RED_TINT)).border_color(lv_color_hex(WXM_HEX_RED_BORDER));
+		_icon.color(lv_color_hex(WXM_HEX_RED));
+		_color = lv_color_hex(WXM_HEX_RED_TINT);
 		break;
 	default:
-		color_bg(lv_color_hex(0x3D3125)).border_color(lv_color_hex(0xFFAB49));
-		_icon.color(lv_color_hex(0xFFAB49));
-		_color = lv_color_hex(0x3D3125);
+		color_bg(lv_color_hex(WXM_HEX_AMBER_TINT)).border_color(lv_color_hex(WXM_HEX_AMBER_BORDER));
+		_icon.color(lv_color_hex(WXM_HEX_AMBER));
+		_color = lv_color_hex(WXM_HEX_AMBER_TINT);
 		break;
 	}
 	return *this;

@@ -30,7 +30,7 @@ inline void reset(CounterWindow *window)
 	{
 		return;
 	}
-	memset(window, 0, sizeof(*window));
+	*window = CounterWindow{};
 }
 
 inline uint16_t newest_counter(const CounterWindow &window)
