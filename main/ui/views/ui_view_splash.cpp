@@ -39,7 +39,7 @@ View &View::create(lv_obj_t *parent)
 	snprintf(buff, sizeof(buff), "WG1200 v%s", APP_VERSION);
 	_lbl_model_ver.create(_self_lv_obj)
 		.font(&lv_font_montserrat_20)
-		.color(lv_color_darken(UI_TEXT_COLOR_LIGHT, LV_OPA_60))
+		.color(UI_TEXT_COLOR_MUTED)
 		.text(buff)
 		.clickable(false)
 		.align(LV_ALIGN_BOTTOM_RIGHT, -15, -15);

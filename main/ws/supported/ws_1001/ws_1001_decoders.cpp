@@ -286,6 +286,7 @@ WsCommon::RetRes decode_meta_bat_mv(WsCommon::Packet* pkt, uint16_t* val)
 {
 	const int PACKET_BATT_INDEX = 11;
 	if(pkt->pl_len <= PACKET_BATT_INDEX) return WsCommon::RetRes::ERROR_OUT_OF_BOUNDS;
+	if(pkt->pl[PACKET_BATT_INDEX] == 0xFF) return WsCommon::RetRes::ERROR_NOT_SUPPORTED;
 	*val = (pkt->pl[PACKET_BATT_INDEX] * 0.02) * 1000;
 	return WsCommon::RetRes::OK;
 }
@@ -301,8 +302,12 @@ WsCommon::RetRes decode_meta_bat_mv(WsCommon::Packet* pkt, uint16_t* val)
 WsCommon::RetRes decode_meta_bat_low(WsCommon::Packet* pkt, bool* val)
 {
 	const int LOW_BATT_THR = 2600;
-	uint16_t mV;
-	decode_meta_bat_mv(pkt, &mV);
+	uint16_t mV = 0;
+	WsCommon::RetRes ret = decode_meta_bat_mv(pkt, &mV);
+	if(ret != WsCommon::RetRes::OK)
+	{
+		return ret;
+	}
 	if(mV < LOW_BATT_THR)
 	{
 		*val = true;
@@ -310,7 +315,7 @@ WsCommon::RetRes decode_meta_bat_low(WsCommon::Packet* pkt, bool* val)
 	else
 	{
 		*val = false;
-	}	
+	}
 	return WsCommon::RetRes::OK;
 }
 

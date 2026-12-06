@@ -833,18 +833,17 @@ void event_handler(void *arg, esp_event_base_t base, int32_t id, void *event_dat
 
 		_view_sniffer._view_crypto.update_qod(dev_info_evt->qod_score);
 
-		const char* pol_annotation = UI_POL_TILE_TITLE_TEXT_OK;
-		if(dev_info_evt->pol_reason == PublicApi::PolReason::LOCATION_NOT_VERIFIED)
+		// Only an explicit NONE is "verified". Every other reason, including
+		// UNLOCKED_OPEN_EDITION and reasons this firmware does not know, shows
+		// as not verified instead of falling through to the green OK tile.
+		const char* pol_annotation = UI_POL_TILE_TITLE_TEXT_NOT_VER;
+		if(dev_info_evt->pol_reason == PublicApi::PolReason::NONE)
 		{
-			pol_annotation = UI_POL_TILE_TITLE_TEXT_NOT_VER;
+			pol_annotation = UI_POL_TILE_TITLE_TEXT_OK;
 		}
 		else if(dev_info_evt->pol_reason == PublicApi::PolReason::NO_LOCATION_DATA)
 		{
 			pol_annotation = UI_POL_TILE_TITLE_TEXT_NO_LOC;
-		}
-		else if(dev_info_evt->pol_reason == PublicApi::PolReason::NONE)
-		{
-			pol_annotation = UI_POL_TILE_TITLE_TEXT_OK;
 		}
 		_view_sniffer._view_crypto.update_pol(pol_annotation, dev_info_evt->address);
 
@@ -1529,6 +1528,10 @@ void ui_update_task(void *data)
 		update_datetime_content();
 		update_wifi_content();
 		update_warning_content();
+
+		UiCommon::lock();
+		UiViewSniffer::sync_ai_button_visibility();
+		UiCommon::unlock();
 
 		// #if WXM_ENV_DEBUG == 1
 		// update_debug_content();

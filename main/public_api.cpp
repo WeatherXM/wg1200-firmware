@@ -23,6 +23,42 @@ SemaphoreHandle_t _sem_json_doc;
 /** Semaphore buffer */
 StaticSemaphore_t _sem_json_doc_buff;
 
+/** Cached station location metadata (PSRAM-backed, zero internal DRAM impact) */
+EXT_RAM_BSS_ATTR static char _cached_address[PUB_API_ADDRESS_CHAR_SIZE] = {0};
+EXT_RAM_BSS_ATTR static char _cached_cell_index[PUB_API_CELL_INDEX_CHAR_SIZE] = {0};
+
+bool get_cached_address(char* out, size_t out_len)
+{
+	if(!out || out_len == 0) return false;
+	out[0] = '\0';
+	if(_sem_json_doc == nullptr) return false;
+	if(xSemaphoreTake(_sem_json_doc, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+	bool has_val = (_cached_address[0] != '\0');
+	if(has_val)
+	{
+		strncpy(out, _cached_address, out_len - 1);
+		out[out_len - 1] = '\0';
+	}
+	xSemaphoreGive(_sem_json_doc);
+	return has_val;
+}
+
+bool get_cached_cell_index(char* out, size_t out_len)
+{
+	if(!out || out_len == 0) return false;
+	out[0] = '\0';
+	if(_sem_json_doc == nullptr) return false;
+	if(xSemaphoreTake(_sem_json_doc, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+	bool has_val = (_cached_cell_index[0] != '\0');
+	if(has_val)
+	{
+		strncpy(out, _cached_cell_index, out_len - 1);
+		out[out_len - 1] = '\0';
+	}
+	xSemaphoreGive(_sem_json_doc);
+	return has_val;
+}
+
 /******************************************************************************
  * @brief Strip administrative labels from an address, preserving the rest
  *        e.g. "Levadia Municipal Unit, GR" -> "Levadia, GR"
@@ -274,12 +310,27 @@ void on_dev_info_ready(int status, const char* data, size_t data_len, void* ctx)
 		{
 			dev_info.pol_reason = PolReason::LOCATION_NOT_VERIFIED;
 		}
+		else if(strcmp(pol_str, PUB_API_POL_REASON_UNLOCKED_OPEN_STR) == 0)
+		{
+			dev_info.pol_reason = PolReason::UNLOCKED_OPEN_EDITION;
+		}
+		else if(pol_str[0] != '\0')
+		{
+			// A reason this firmware does not know must never read as "verified"
+			ESP_LOGW(TAG, "Unknown pol_reason '%s', treating as not verified", pol_str);
+			dev_info.pol_reason = PolReason::UNKNOWN;
+		}
 	}
 
 	const char* addr = _json_doc["address"] | "";
 	strncpy(dev_info.address, addr, sizeof(dev_info.address) - 1);
 	dev_info.address[sizeof(dev_info.address) - 1] = '\0';
 	strip_address_admin_labels(dev_info.address);
+	if(dev_info.address[0] != '\0')
+	{
+		strncpy(_cached_address, dev_info.address, sizeof(_cached_address) - 1);
+		_cached_address[sizeof(_cached_address) - 1] = '\0';
+	}
 
 	xSemaphoreGive(_sem_json_doc);
 
@@ -376,6 +427,11 @@ void on_dev_id_ready(int status, const char* data, size_t data_len, void* ctx)
 
 	char cell_index[PUB_API_CELL_INDEX_CHAR_SIZE] = {0};
 	strncpy(cell_index, cell_ptr, sizeof(cell_index) - 1);
+	if(cell_index[0] != '\0')
+	{
+		strncpy(_cached_cell_index, cell_index, sizeof(_cached_cell_index) - 1);
+		_cached_cell_index[sizeof(_cached_cell_index) - 1] = '\0';
+	}
 
 	xSemaphoreGive(_sem_json_doc);
 

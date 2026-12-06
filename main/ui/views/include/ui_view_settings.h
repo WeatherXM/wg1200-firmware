@@ -16,6 +16,7 @@ class View : public UiTypes::ContainerBase<View>
 	UiTypes::SettingsButtonComponent _button_about;
 	UiTypes::SettingsButtonComponent _button_wifi_config;
 	UiTypes::SettingsButtonComponent _button_claim;
+	UiTypes::SettingsButtonComponent _button_connect_ai;
 	UiTypes::SettingsDropDownComponent _dd_timezone;
 	UiTypes::SettingsDropDownComponent _dd_screen_dim;
 
@@ -50,6 +51,8 @@ class View : public UiTypes::ContainerBase<View>
   protected:
 	View &realign_children();
 	char _last_about_ip[20] = {};
+	// Polls the AI worker while a Connect AI request is in flight, then restores the row.
+	lv_timer_t *_connect_ai_timer = nullptr;
 	
 };
 

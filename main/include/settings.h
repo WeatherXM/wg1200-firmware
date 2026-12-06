@@ -33,20 +33,43 @@ namespace Settings
 		OPEN = 1
 	};
 
-	inline Edition get_edition()
+	/** Open Edition declared by ThingsBoard shared attribute `open_edition`
+	 * (NVS-persisted, default false). Lets a locked gateway run as Open Edition. */
+	bool get_tb_open_edition();
+	RetResult set_tb_open_edition(bool open);
+
+	/** Hardware unlock state only (EFUSE_BLK_KEY5 != 0). */
+	inline bool is_unlocked()
 	{
-#if defined(CONFIG_GATEWAY_EDITION_OPEN)
-		return Edition::OPEN;
-#elif defined(ESP_PLATFORM)
-		return wxm_is_open_edition_mode() ? Edition::OPEN : Edition::WXM;
+#if defined(ESP_PLATFORM)
+		return wxm_is_unlocked_efuse();
 #else
-		return Edition::WXM;
+		return false;
 #endif
 	}
 
+	/** Open Edition by build, by unlock eFuse, or declared by ThingsBoard.
+	 * Evaluated live: a TB attribute change applies without a reboot. */
 	inline bool is_open_edition()
 	{
-		return get_edition() == Edition::OPEN;
+#if defined(CONFIG_GATEWAY_EDITION_OPEN)
+		return true;
+#elif defined(ESP_PLATFORM)
+		return wxm_is_open_edition_mode() || get_tb_open_edition();
+#else
+		return false;
+#endif
+	}
+
+	inline Edition get_edition()
+	{
+		return is_open_edition() ? Edition::OPEN : Edition::WXM;
+	}
+
+	/** Edition as reported over HTTP: "open" or "wxm". */
+	inline const char *get_edition_str()
+	{
+		return is_open_edition() ? "open" : "wxm";
 	}
 	
 	struct Data
@@ -215,6 +238,9 @@ namespace Settings
 		bool station_ownership_confirmed;
 		uint32_t station_ownership_id;
 		uint32_t station_ownership_timestamp;
+
+		/** Open Edition declared by ThingsBoard shared attribute `open_edition` */
+		bool tb_open_edition;
 	};
 
 	RetResult init();

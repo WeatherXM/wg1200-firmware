@@ -22,6 +22,8 @@ View &View::create(lv_obj_t *parent)
 
 	_cont_weather_summary.create(_self_lv_obj)
 		.color_bg(UI_COLOR_PRIMARY_DARK)
+		.border_width(1)
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
 		.radius(UI_ITEM_RADIUS)
 		.size(166, 438)
 		.align(LV_ALIGN_TOP_LEFT, UI_ITEM_GAP, UI_ITEM_GAP);
@@ -34,28 +36,29 @@ View &View::create(lv_obj_t *parent)
 		.align_to(_cont_weather_summary.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 44);
 
 	_lbl_feels_like_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.font(&lv_font_montserrat_16)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text("Feels Like")
 		.align_to(_lbl_temp.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
 
 	_lbl_feels_like_value.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_34_bold)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.color(lv_color_hex(WXM_HEX_AMBER))
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text(UI_VALUES_DEFAULT)
 		.align_to(_lbl_feels_like_title.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 0);
 	
-	static lv_point_t line_points[] = { {0, 0}, {150, 0} };
+	static lv_point_t line_points[] = { {0, 0}, {140, 0} };
 	lv_obj_t *line = lv_line_create(_self_lv_obj);
 	lv_line_set_points(line, line_points, 2);
 	lv_obj_set_style_line_width(line, 1, LV_PART_MAIN);
-	lv_obj_set_style_line_color(line, lv_color_hex(0x4E5166), LV_PART_MAIN);
+	lv_obj_set_style_line_color(line, lv_color_hex(WXM_HEX_DIVIDER), LV_PART_MAIN);
 	lv_obj_align_to(line, _lbl_feels_like_value.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 16);
 
 	_icon_hum.create(_self_lv_obj)
 		.source(&UiResources::icon_hum)
+		.color(lv_color_hex(WXM_HEX_TEAL))
 		.align_to(line, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 16);
 	_lbl_hum_value.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_34_bold)
@@ -65,13 +68,14 @@ View &View::create(lv_obj_t *parent)
 		.align_to(_icon_hum.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	_lbl_hum_units.create(_self_lv_obj)
 		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_LEFT)
 		.text("%")
-		.align_to(_lbl_hum_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -3);
+		.align_to(_lbl_hum_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 2, -3);
 
 	_icon_wind.create(_self_lv_obj)
 		.source(&UiResources::icon_wind)
+		.color(lv_color_hex(WXM_HEX_CYAN))
 		.align_to(_icon_hum.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 26);
 	_lbl_wind_value.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_34_bold)
@@ -81,13 +85,14 @@ View &View::create(lv_obj_t *parent)
 		.align_to(_icon_wind.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	_lbl_wind_units.create(_self_lv_obj)
 		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_LEFT)
 		.text(UI_VALUES_DEFAULT)
-		.align_to(_lbl_wind_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -3);
+		.align_to(_lbl_wind_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 2, -3);
 
 	_icon_precip.create(_self_lv_obj)
 		.source(&UiResources::icon_precip)
+		.color(lv_color_hex(WXM_HEX_BLUE))
 		.align_to(_icon_wind.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 26);
 	_lbl_precip_value.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_34_bold)
@@ -97,13 +102,14 @@ View &View::create(lv_obj_t *parent)
 		.align_to(_icon_precip.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	_lbl_precip_units.create(_self_lv_obj)
 		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_LEFT)
 		.text(UI_VALUES_DEFAULT)
-		.align_to(_lbl_precip_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -3);
+		.align_to(_lbl_precip_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 2, -3);
 
 	_icon_dew.create(_self_lv_obj)
 		.source(&UiResources::icon_dew)
+		.color(lv_color_hex(WXM_HEX_TEAL))
 		.align_to(_icon_precip.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 26);
 	_lbl_dew_value.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_34_bold)
@@ -113,25 +119,29 @@ View &View::create(lv_obj_t *parent)
 		.align_to(_icon_dew.self_lv_obj(), LV_ALIGN_OUT_RIGHT_MID, 5, 0);
 	_lbl_dew_units.create(_self_lv_obj)
 		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_LEFT)
 		.text(UI_VALUES_DEFAULT)
-		.align_to(_lbl_dew_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -3);
+		.align_to(_lbl_dew_value.self_lv_obj(), LV_ALIGN_OUT_RIGHT_BOTTOM, 2, -3);
 
 	_cont_rewards_summary.create(_self_lv_obj)
 		.color_bg(UI_COLOR_PRIMARY_DARK)
+		.border_width(1)
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
 		.radius(UI_ITEM_RADIUS)
 		.size(296, 438)
 		.align(LV_ALIGN_TOP_RIGHT, -UI_ITEM_GAP, UI_ITEM_GAP);
 	
 	_cont_qod.create(_cont_rewards_summary.self_lv_obj())
 		.color_bg(UI_QOD_TILE_COLOR_NA)
-		.radius(UI_ITEM_RADIUS)
+		.border_width(1)
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
+		.radius(10)
 		.size(136, 134)
 		.align(LV_ALIGN_TOP_LEFT, 8, 8);
 	_lbl_qod_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.font(&lv_font_montserrat_16)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text(UI_QOD_TILE_TITLE)
 		.align_to(_cont_qod.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 12);
@@ -143,7 +153,7 @@ View &View::create(lv_obj_t *parent)
 		.align_to(_lbl_qod_title.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 18);
 	_lbl_qod_units.create(_self_lv_obj)
 		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text("")
 		.align_to(_lbl_qod_val.self_lv_obj(), LV_ALIGN_OUT_BOTTOM_MID, 0, 6)
@@ -151,12 +161,14 @@ View &View::create(lv_obj_t *parent)
 	
 	_cont_pol.create(_cont_rewards_summary.self_lv_obj())
 		.color_bg(UI_POL_TILE_COLOR_NA)
-		.radius(UI_ITEM_RADIUS)
+		.border_width(1)
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
+		.radius(10)
 		.size(136, 134)
 		.align(LV_ALIGN_TOP_RIGHT, -8, 8);
 	_lbl_pol_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.font(&lv_font_montserrat_16)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text(UI_POL_TILE_TITLE_TEXT_NO_DATA)
 		.align_to(_cont_pol.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 12);
@@ -171,15 +183,17 @@ View &View::create(lv_obj_t *parent)
 
 	_cont_last_reward.create(_cont_rewards_summary.self_lv_obj())
 		.color_bg(UI_REW_LAST_TILE_COLOR)
-		.radius(UI_ITEM_RADIUS)
+		.border_width(1)
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
+		.radius(10)
 		.size(280, 88)
 		.align(LV_ALIGN_TOP_MID, 0, 148);
 	_lbl_last_reward_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.font(&lv_font_montserrat_16)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text(UI_REW_LAST_TILE_TITLE_TEXT)
-		.align_to(_cont_last_reward.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 24);
+		.align_to(_cont_last_reward.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 20);
 	_lbl_last_reward_val.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_34_bold)
 		.color(UI_TEXT_COLOR_LIGHT)
@@ -202,15 +216,17 @@ View &View::create(lv_obj_t *parent)
 
 	_cont_total_rewards.create(_cont_rewards_summary.self_lv_obj())
 		.color_bg(UI_REW_LAST_TILE_COLOR)
-		.radius(UI_ITEM_RADIUS)
+		.border_width(1)
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
+		.radius(10)
 		.size(280, 88)
 		.align(LV_ALIGN_TOP_MID, 0, 244);
 	_lbl_total_rewards_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.font(&lv_font_montserrat_16)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text(UI_REW_TOTAL_TILE_TITLE_TEXT)
-		.align_to(_cont_total_rewards.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 24);
+		.align_to(_cont_total_rewards.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 20);
 	_lbl_total_rewards_val.create(_self_lv_obj)
 		.font(&UiResources::ui_font_montserrat_24_bold)
 		.color(UI_TEXT_COLOR_LIGHT)
@@ -229,15 +245,17 @@ View &View::create(lv_obj_t *parent)
 
 	_cont_device_name.create(_cont_rewards_summary.self_lv_obj())
 		.color_bg(UI_REW_LAST_TILE_COLOR)
-		.radius(UI_ITEM_RADIUS)
+		.border_width(1)
+		.border_color(lv_color_hex(WXM_HEX_BORDER))
+		.radius(10)
 		.size(280, 88)
 		.align(LV_ALIGN_TOP_MID, 0, 340);
 	_lbl_device_name_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_18)
-		.color(UI_TEXT_COLOR_LIGHT)
+		.font(&lv_font_montserrat_16)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text_align(LV_TEXT_ALIGN_CENTER)
 		.text("Device Name")
-		.align_to(_cont_device_name.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 24);
+		.align_to(_cont_device_name.self_lv_obj(), LV_ALIGN_TOP_MID, 0, 20);
 
 	_lbl_device_name_val.create(_self_lv_obj)
 		.color(UI_TEXT_COLOR_LIGHT)
@@ -537,14 +555,14 @@ void View::update_con_status(char *status , lv_color_t *color)
  ******************************************************************************/
 void View::update_qod(uint8_t qod_score)
 {	
-	_cont_qod.color_bg(UI_QOD_TILE_COLOR_OK);
+	_cont_qod.color_bg(UI_QOD_TILE_COLOR_OK).border_color(lv_color_hex(WXM_HEX_GREEN_BORDER));
 	if(qod_score < UI_QOD_TILE_COLOR_ERR_LIMIT)
 	{
-		_cont_qod.color_bg(UI_QOD_TILE_COLOR_ERR);
+		_cont_qod.color_bg(UI_QOD_TILE_COLOR_ERR).border_color(lv_color_hex(WXM_HEX_RED_BORDER));
 	}
 	else if(qod_score < UI_QOD_TILE_COLOR_WRN_LIMIT)
 	{
-		_cont_qod.color_bg(UI_QOD_TILE_COLOR_WRN);
+		_cont_qod.color_bg(UI_QOD_TILE_COLOR_WRN).border_color(lv_color_hex(WXM_HEX_AMBER_BORDER));
 	}
 	char buff[6];
 	snprintf(buff, sizeof(buff), "%d", qod_score);
@@ -552,23 +570,16 @@ void View::update_qod(uint8_t qod_score)
 	_lbl_qod_units.text("");
 }
 
-/******************************************************************************
- * @brief Update proof of location (POL) display.
- * @param pol_title Title of the POL display.
- * @param address The POL value to be displayed.
- * @param color_hex Background color in hexadecimal format (e.g., 0x24263A).
- * @return Component object.
- ******************************************************************************/
 void View::update_pol(const char *pol_title, char *address)
 {	
-	_cont_pol.color_bg(UI_POL_TILE_COLOR_OK);
+	_cont_pol.color_bg(UI_POL_TILE_COLOR_OK).border_color(lv_color_hex(WXM_HEX_GREEN_BORDER));
 	if(strcmp(pol_title, UI_POL_TILE_TITLE_TEXT_NOT_VER) == 0)
 	{
-		_cont_pol.color_bg(UI_POL_TILE_COLOR_WRN);
+		_cont_pol.color_bg(UI_POL_TILE_COLOR_WRN).border_color(lv_color_hex(WXM_HEX_AMBER_BORDER));
 	}
 	else if(strcmp(pol_title, UI_POL_TILE_TITLE_TEXT_NO_LOC) == 0)
 	{
-		_cont_pol.color_bg(UI_POL_TILE_COLOR_ERR);
+		_cont_pol.color_bg(UI_POL_TILE_COLOR_ERR).border_color(lv_color_hex(WXM_HEX_RED_BORDER));
 	}
 
 	size_t address_length = strlen(address);

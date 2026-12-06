@@ -339,97 +339,55 @@ bool is_scan_completed()
 }
 
 // Fallback timing constants (~1 hour full recovery cycle)
-static const uint32_t FALLBACK_PHASE_DURATION_MS = 5 * 60 * 1000;         // 5 minutes (Local, Cloud, WS1001)
-static const uint32_t FALLBACK_WS1300_SWEEP_DURATION_MS = 16 * 60 * 1000;  // 16 minutes (8 channels * 2 min)
-static const uint32_t FALLBACK_WS1300_CHANNEL_DWELL_MS = 2 * 60 * 1000;   // 2 minutes (120s) per WS1300 channel
-static const uint32_t FALLBACK_COOLDOWN_DURATION_MS = 30 * 60 * 1000;     // 30 minutes cooldown (~1h full cycle)
-static AutoFallbackPhase _fallback_phase = AutoFallbackPhase::PHASE_LOCAL_NVS;
-static uint64_t _fallback_phase_start_ms = 0;
-static bool _fallback_manual_override = false;
+static const uint32_t FALLBACK_PHASE_DURATION_MS = AutoFallback::DEFAULT_PHASE_DURATION_MS;
+static const uint32_t FALLBACK_WS1300_SWEEP_DURATION_MS = AutoFallback::DEFAULT_WS1300_SWEEP_DURATION_MS;
+static const uint32_t FALLBACK_WS1300_CHANNEL_DWELL_MS = AutoFallback::DEFAULT_WS1300_CHANNEL_DWELL_MS;
+static const uint32_t FALLBACK_COOLDOWN_DURATION_MS = AutoFallback::DEFAULT_COOLDOWN_DURATION_MS;
+static AutoFallback::State _fallback_state = {};
+static bool _boot_prefer_cloud = false;
 static bool _is_fallback_latch = false;
+static uint64_t _last_valid_packet_seen_ms = 0;
+
+static AutoFallback::Config get_fallback_config()
+{
+	AutoFallback::Config cfg{};
+	cfg.phase_duration_ms = FALLBACK_PHASE_DURATION_MS;
+	cfg.ws1300_sweep_duration_ms = FALLBACK_WS1300_SWEEP_DURATION_MS;
+	cfg.cooldown_duration_ms = FALLBACK_COOLDOWN_DURATION_MS;
+	cfg.enable_phase3_ws1001 = FALLBACK_ENABLE_PHASE_3_WS1001;
+	return cfg;
+}
 
 AutoFallbackPhase get_fallback_phase()
 {
-	return _fallback_phase;
+	return _fallback_state.phase;
 }
 
 const char* get_fallback_phase_name()
 {
-	switch (_fallback_phase)
-	{
-		case AutoFallbackPhase::PHASE_LOCAL_NVS: return "local";
-		case AutoFallbackPhase::PHASE_CLOUD_NVS: return "cloud";
-		case AutoFallbackPhase::PHASE_WS1001_SCAN: return "ws1001_scan";
-		case AutoFallbackPhase::PHASE_WS1300_SWEEP: return "ws1300_sweep";
-		case AutoFallbackPhase::PHASE_COOLDOWN: return "cooldown";
-		case AutoFallbackPhase::PHASE_LATCHED: return "latched";
-		case AutoFallbackPhase::PHASE_MANUAL: return "manual";
-		default: return "unknown";
-	}
+	return AutoFallback::phase_name(_fallback_state.phase);
 }
 
 uint32_t get_fallback_seconds_remaining()
 {
-	if (_fallback_phase == AutoFallbackPhase::PHASE_LATCHED ||
-	    _fallback_phase == AutoFallbackPhase::PHASE_MANUAL)
-	{
-		return 0;
-	}
-	uint64_t now_ms = Utils::get_tick_ms();
-	uint32_t duration_ms = FALLBACK_PHASE_DURATION_MS;
-	if (_fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
-	{
-		duration_ms = FALLBACK_WS1300_SWEEP_DURATION_MS;
-	}
-	else if (_fallback_phase == AutoFallbackPhase::PHASE_COOLDOWN)
-	{
-		duration_ms = FALLBACK_COOLDOWN_DURATION_MS;
-	}
-	uint64_t elapsed_ms = (now_ms >= _fallback_phase_start_ms) ? (now_ms - _fallback_phase_start_ms) : 0;
-	if (elapsed_ms >= duration_ms)
-	{
-		return 0;
-	}
-	return (uint32_t)((duration_ms - elapsed_ms) / 1000);
+	return AutoFallback::seconds_remaining(_fallback_state, Utils::get_tick_ms(), get_fallback_config());
 }
 
 void set_fallback_phase(AutoFallbackPhase phase)
 {
-	_fallback_phase = phase;
-	_fallback_phase_start_ms = Utils::get_tick_ms();
-	if (phase == AutoFallbackPhase::PHASE_MANUAL)
-	{
-		_fallback_manual_override = true;
-	}
+	AutoFallback::set_phase(_fallback_state, phase, Utils::get_tick_ms());
 }
 
 void reset_fallback_state_machine()
 {
-	_fallback_manual_override = false;
-	_fallback_phase_start_ms = Utils::get_tick_ms();
-	if (Settings::get_pair_mode() == PairMode::PAIR_MODE_CLOUD && Settings::cloud_ws_profile_ready())
-	{
-		_fallback_phase = AutoFallbackPhase::PHASE_CLOUD_NVS;
-	}
-	else if (Settings::local_ws_profile_ready())
-	{
-		_fallback_phase = AutoFallbackPhase::PHASE_LOCAL_NVS;
-	}
-	else if (Settings::cloud_ws_profile_ready())
-	{
-		_fallback_phase = AutoFallbackPhase::PHASE_CLOUD_NVS;
-	}
-#if !FALLBACK_ENABLE_PHASE_3_WS1001
-	else
-	{
-		_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-	}
-#else
-	else
-	{
-		_fallback_phase = AutoFallbackPhase::PHASE_WS1001_SCAN;
-	}
-#endif
+	AutoFallback::start_cycle(
+		_fallback_state,
+		Utils::get_tick_ms(),
+		Settings::get_pair_mode() == PairMode::PAIR_MODE_OFF,
+		Settings::local_ws_profile_ready(),
+		Settings::cloud_ws_profile_ready(),
+		_boot_prefer_cloud || (Settings::get_pair_mode() == PairMode::PAIR_MODE_CLOUD),
+		get_fallback_config());
 }
 
 const char* get_pairing_state_name()
@@ -543,7 +501,7 @@ const uint32_t SCAN_PASS2_WS1001_DWELL_MS = 90000;                     // 90s (>
 
 static uint32_t get_ws1300_channel_dwell_ms()
 {
-	if (_fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
+	if (_fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
 	{
 		return FALLBACK_WS1300_CHANNEL_DWELL_MS;
 	}
@@ -1132,7 +1090,7 @@ RetResult init_state()
 	_state.station_signal_available = false;
 	_state.gps_last_req_ts_sec = 0;
 	_bad_data_streak = 0;
-	_is_fallback_latch = false;
+	_last_valid_packet_seen_ms = Utils::get_tick_ms();
 
 	PairSource selected_source = resolve_active_pair_source();
 	WsType init_type = WsType::WS_TYPE_NONE;
@@ -1145,8 +1103,19 @@ RetResult init_state()
 		selected_profile_ready = false;
 	}
 
+	// Preserve _is_fallback_latch across the async Settings::commit() callback
+	// fired when Phase 3/4 latches a discovered station.
+	bool same_paired_station = selected_profile_ready &&
+		prev_pair_state == PairState::PAIRED &&
+		selected_pair_data.id == prev_pair_id &&
+		selected_source == prev_pair_source;
+	if (!same_paired_station)
+	{
+		_is_fallback_latch = false;
+	}
+
 #if FALLBACK_TEST_PHASE_4_ONLY
-	if (_fallback_phase != AutoFallbackPhase::PHASE_LATCHED)
+	if (_fallback_state.phase != AutoFallbackPhase::PHASE_LATCHED)
 	{
 		selected_profile_ready = false;
 		init_type = WsType::WS_TYPE_1300;
@@ -1171,7 +1140,10 @@ RetResult init_state()
 		g_scan_profile = WsType::WS_TYPE_1300;
 		init_type = WsType::WS_TYPE_1300;
 		_scan_phase = ScanPhase::WS1300;
-		g_sniff_slot = 1;
+		if (g_sniff_slot < 1 || g_sniff_slot > 8)
+		{
+			g_sniff_slot = 1;
+		}
 #else
 		WsType conf_type = (g_scan_profile != WsType::WS_TYPE_NONE) ? g_scan_profile : Settings::get_ws_type();
 		g_scan_profile = (conf_type == WsType::WS_TYPE_1300) ? WsType::WS_TYPE_1300
@@ -1181,7 +1153,11 @@ RetResult init_state()
 		_scan_phase = (g_scan_profile == WsType::WS_TYPE_1300) ? ScanPhase::WS1300 : ScanPhase::WS1001;
 		if (g_scan_profile == WsType::WS_TYPE_1300)
 		{
-			g_sniff_slot = 1;
+			if (!(_fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP &&
+			      g_sniff_slot >= 1 && g_sniff_slot <= 8))
+			{
+				g_sniff_slot = 1;
+			}
 		}
 		else
 		{
@@ -1369,8 +1345,11 @@ RetResult init()
 	uint16_t cloud_type = Settings::get_cloud_ws_type();
 	bool boot_paired = false;
 
+	_boot_prefer_cloud = (boot_mode == PairMode::PAIR_MODE_CLOUD ||
+		Settings::get_pair_source() == PairSource::PAIR_SOURCE_CLOUD) && has_cloud;
+
 #if FALLBACK_TEST_PHASE_4_ONLY
-	_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
+	AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_WS1300_SWEEP, Utils::get_tick_ms());
 	boot_source = PairSource::PAIR_SOURCE_LOCAL;
 	boot_mode = PairMode::PAIR_MODE_SCAN;
 	boot_paired = false;
@@ -1381,14 +1360,42 @@ RetResult init()
 	Settings::set_pair_mode(boot_mode);
 	ESP_LOGW(TAG, "FALLBACK_TEST_PHASE_4_ONLY: Boot fallback -> Phase 4 WS1300 Sweep (CH0-CH7, 2 min per channel)");
 #else
-	if ((boot_mode == PairMode::PAIR_MODE_CLOUD || Settings::get_pair_source() == PairSource::PAIR_SOURCE_CLOUD) && has_cloud)
+	AutoFallback::start_cycle(
+		_fallback_state,
+		Utils::get_tick_ms(),
+		boot_mode == PairMode::PAIR_MODE_OFF,
+		has_local,
+		has_cloud,
+		_boot_prefer_cloud,
+		get_fallback_config());
+
+	if (boot_mode == PairMode::PAIR_MODE_OFF)
 	{
-		_fallback_phase = AutoFallbackPhase::PHASE_CLOUD_NVS;
-		boot_source = PairSource::PAIR_SOURCE_CLOUD;
-		if (boot_mode != PairMode::PAIR_MODE_OFF)
+		if (_boot_prefer_cloud && has_cloud)
 		{
-			boot_mode = PairMode::PAIR_MODE_CLOUD;
+			boot_source = PairSource::PAIR_SOURCE_CLOUD;
+			boot_paired = true;
+			Settings::set_pair_source(PairSource::PAIR_SOURCE_CLOUD);
 		}
+		else if (has_local)
+		{
+			boot_source = PairSource::PAIR_SOURCE_LOCAL;
+			boot_paired = true;
+			Settings::set_pair_source(PairSource::PAIR_SOURCE_LOCAL);
+		}
+		else if (has_cloud)
+		{
+			boot_source = PairSource::PAIR_SOURCE_CLOUD;
+			boot_paired = true;
+			Settings::set_pair_source(PairSource::PAIR_SOURCE_CLOUD);
+		}
+		Settings::set_pair_mode(PairMode::PAIR_MODE_OFF);
+		ESP_LOGI(TAG, "Boot fallback disabled (PAIR_MODE_OFF monitor-only mode)");
+	}
+	else if (_boot_prefer_cloud && has_cloud)
+	{
+		boot_source = PairSource::PAIR_SOURCE_CLOUD;
+		boot_mode = PairMode::PAIR_MODE_CLOUD;
 		boot_paired = true;
 		Settings::set_pair_source(PairSource::PAIR_SOURCE_CLOUD);
 		Settings::set_pair_mode(boot_mode);
@@ -1397,12 +1404,8 @@ RetResult init()
 	}
 	else if (has_local)
 	{
-		_fallback_phase = AutoFallbackPhase::PHASE_LOCAL_NVS;
 		boot_source = PairSource::PAIR_SOURCE_LOCAL;
-		if (boot_mode != PairMode::PAIR_MODE_OFF)
-		{
-			boot_mode = PairMode::PAIR_MODE_LOCAL;
-		}
+		boot_mode = PairMode::PAIR_MODE_LOCAL;
 		boot_paired = true;
 		Settings::set_pair_source(PairSource::PAIR_SOURCE_LOCAL);
 		Settings::set_pair_mode(boot_mode);
@@ -1411,12 +1414,8 @@ RetResult init()
 	}
 	else if (has_cloud)
 	{
-		_fallback_phase = AutoFallbackPhase::PHASE_CLOUD_NVS;
 		boot_source = PairSource::PAIR_SOURCE_CLOUD;
-		if (boot_mode != PairMode::PAIR_MODE_OFF)
-		{
-			boot_mode = PairMode::PAIR_MODE_CLOUD;
-		}
+		boot_mode = PairMode::PAIR_MODE_CLOUD;
 		boot_paired = true;
 		Settings::set_pair_source(PairSource::PAIR_SOURCE_CLOUD);
 		Settings::set_pair_mode(boot_mode);
@@ -1426,12 +1425,8 @@ RetResult init()
 	else
 	{
 #if !FALLBACK_ENABLE_PHASE_3_WS1001
-		_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
 		boot_source = PairSource::PAIR_SOURCE_LOCAL;
-		if (boot_mode != PairMode::PAIR_MODE_OFF)
-		{
-			boot_mode = PairMode::PAIR_MODE_SCAN;
-		}
+		boot_mode = PairMode::PAIR_MODE_SCAN;
 		boot_paired = false;
 		g_scan_profile = WsType::WS_TYPE_1300;
 		g_sniff_slot = 1;
@@ -1439,22 +1434,17 @@ RetResult init()
 		Settings::set_pair_mode(boot_mode);
 		ESP_LOGI(TAG, "Boot fallback: Empty profiles -> WS1300 Dedicated Sweep (Phase 3 bypassed)");
 #else
-		_fallback_phase = AutoFallbackPhase::PHASE_WS1001_SCAN;
 		boot_source = PairSource::PAIR_SOURCE_LOCAL;
-		if (boot_mode != PairMode::PAIR_MODE_OFF)
-		{
-			boot_mode = PairMode::PAIR_MODE_SCAN;
-		}
+		boot_mode = PairMode::PAIR_MODE_SCAN;
 		boot_paired = false;
 		g_scan_profile = WsType::WS_TYPE_1001;
 		g_sniff_slot = 0;
 		Settings::set_pair_source(PairSource::PAIR_SOURCE_LOCAL);
 		Settings::set_pair_mode(boot_mode);
-		ESP_LOGI(TAG, "Boot fallback: Empty profiles -> WS1001 Dedicated Scan on Base (868.0 MHz FSK)");
+		ESP_LOGI(TAG, "Boot fallback: Empty profiles -> WS1001 Dedicated Scan on Base (868.0 MHz)");
 #endif
 	}
 #endif
-	_fallback_phase_start_ms = Utils::get_tick_ms();
 
 	switch(boot_mode)
 	{
@@ -1540,7 +1530,8 @@ RetResult init()
 
 static void process_fallback_state_machine(ActivityStatus cur_status)
 {
-	if (_fallback_phase == AutoFallbackPhase::PHASE_MANUAL)
+	if (_fallback_state.phase == AutoFallbackPhase::PHASE_MANUAL ||
+	    Settings::get_pair_mode() == PairMode::PAIR_MODE_OFF)
 	{
 		return;
 	}
@@ -1548,259 +1539,123 @@ static void process_fallback_state_machine(ActivityStatus cur_status)
 	uint64_t now_ms = Utils::get_tick_ms();
 
 #if FALLBACK_TEST_PHASE_4_ONLY
-	if (_fallback_phase == AutoFallbackPhase::PHASE_LATCHED)
+	if (_fallback_state.phase == AutoFallbackPhase::PHASE_LATCHED)
 	{
 		if (cur_status == ActivityStatus::INACTIVE)
 		{
 			ESP_LOGW(TAG, "FALLBACK_TEST_PHASE_4_ONLY: Latched station silent for 5 min, returning to Phase 4 WS1300 sweep");
-			_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-			_fallback_phase_start_ms = now_ms;
+			AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_WS1300_SWEEP, now_ms);
 			g_sniff_slot = 1;
 			_sniff_slot_tuned_ts_ms = now_ms;
-			apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
+			apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300, false);
 		}
 		return;
 	}
 
-	if (cur_status == ActivityStatus::ACTIVE_OK || cur_status == ActivityStatus::ACTIVE_BUSY)
+	bool test_paired_active = (get_pair_state() == PairState::PAIRED) &&
+		(cur_status == ActivityStatus::ACTIVE_OK ||
+		 cur_status == ActivityStatus::ACTIVE_BUSY ||
+		 cur_status == ActivityStatus::ACTIVE_LOW_RECEPTION ||
+		 cur_status == ActivityStatus::ACTIVE_BAD_DATA);
+	if (test_paired_active)
 	{
-		_fallback_phase = AutoFallbackPhase::PHASE_LATCHED;
+		AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_LATCHED, now_ms);
 		ESP_LOGI(TAG, "Fallback: Target station latched successfully!");
 		return;
 	}
 
-	uint64_t elapsed_ms = (now_ms >= _fallback_phase_start_ms) ? (now_ms - _fallback_phase_start_ms) : 0;
+	uint64_t elapsed_ms = (now_ms >= _fallback_state.phase_start_ms) ? (now_ms - _fallback_state.phase_start_ms) : 0;
 
-	if (_fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
+	if (_fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
 	{
 		if (elapsed_ms >= FALLBACK_WS1300_SWEEP_DURATION_MS)
 		{
 			ESP_LOGW(TAG, "FALLBACK_TEST_PHASE_4_ONLY: Phase 4 16-min sweep expired; restarting Phase 4 sweep from CH0");
-			_fallback_phase_start_ms = now_ms;
+			AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_WS1300_SWEEP, now_ms);
 			g_sniff_slot = 1;
 			_sniff_slot_tuned_ts_ms = now_ms;
-			apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
+			apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300, false);
 		}
 	}
 	else
 	{
-		_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-		_fallback_phase_start_ms = now_ms;
+		AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_WS1300_SWEEP, now_ms);
 		g_sniff_slot = 1;
 		_sniff_slot_tuned_ts_ms = now_ms;
-		apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
+		apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300, false);
 	}
 	return;
 #else
+	bool has_local = Settings::local_ws_profile_ready();
+	bool has_cloud = Settings::cloud_ws_profile_ready();
+	bool profiles_distinct = has_local && has_cloud &&
+		(Settings::get_ws_id() != Settings::get_cloud_ws_id() ||
+		 Settings::get_ws_type() != Settings::get_cloud_ws_type());
+	bool is_paired = (get_pair_state() == PairState::PAIRED);
+	bool is_active_status = (cur_status == ActivityStatus::ACTIVE_OK ||
+	                         cur_status == ActivityStatus::ACTIVE_BUSY ||
+	                         cur_status == ActivityStatus::ACTIVE_LOW_RECEPTION ||
+	                         cur_status == ActivityStatus::ACTIVE_BAD_DATA);
 
-	// If currently latched and receiving packets, keep state latched and refresh start timestamp
-	if (_fallback_phase == AutoFallbackPhase::PHASE_LATCHED)
+	AutoFallback::Inputs in{};
+	in.now_ms = now_ms;
+	in.pair_mode_off = (Settings::get_pair_mode() == PairMode::PAIR_MODE_OFF);
+	in.is_paired = is_paired;
+	in.station_active = is_paired && !in.pair_mode_off && is_active_status;
+	in.station_inactive = (cur_status == ActivityStatus::INACTIVE);
+	in.active_source_is_cloud = (_active_pair_source == PairSource::PAIR_SOURCE_CLOUD);
+	in.has_local = has_local;
+	in.has_cloud = has_cloud;
+	in.profiles_distinct = profiles_distinct;
+	in.prefer_cloud = _boot_prefer_cloud;
+
+	AutoFallbackPhase prev_phase = _fallback_state.phase;
+	AutoFallback::Action action = AutoFallback::tick(_fallback_state, in, get_fallback_config());
+
+	switch (action)
 	{
-		if (cur_status == ActivityStatus::INACTIVE)
-		{
-			// Previously latched station is silent for 5 minutes (WS_LOST_TIMEOUT_MS)
-			// Only alternate between configured NVS profiles; never auto-pair a neighbor station when a profile is already configured.
-			if (_active_pair_source == PairSource::PAIR_SOURCE_LOCAL &&
-			    Settings::cloud_ws_profile_ready() &&
-			    Settings::get_cloud_ws_id() != Settings::get_ws_id())
-			{
-				ESP_LOGW(TAG, "Fallback: Active Local station silent for 5 min, failing over to Cloud NVS target");
-				_fallback_phase = AutoFallbackPhase::PHASE_CLOUD_NVS;
-				_fallback_phase_start_ms = now_ms;
-				apply_pair_mode(PairMode::PAIR_MODE_CLOUD, (uint32_t)Settings::get_cloud_ws_id());
-			}
-			else if (_active_pair_source == PairSource::PAIR_SOURCE_CLOUD &&
-			         Settings::local_ws_profile_ready() &&
-			         Settings::get_ws_id() != Settings::get_cloud_ws_id())
-			{
-				ESP_LOGW(TAG, "Fallback: Active Cloud station silent for 5 min, failing over to Local NVS target");
-				_fallback_phase = AutoFallbackPhase::PHASE_LOCAL_NVS;
-				_fallback_phase_start_ms = now_ms;
-				apply_pair_mode(PairMode::PAIR_MODE_LOCAL, (uint32_t)Settings::get_ws_id());
-			}
-			else if (Settings::local_ws_profile_ready() || Settings::cloud_ws_profile_ready())
-			{
-				// Stay locked on configured NVS target without entering blind WS1001/WS1300 auto-pair scan
-				_fallback_phase = (_active_pair_source == PairSource::PAIR_SOURCE_CLOUD)
-					? AutoFallbackPhase::PHASE_CLOUD_NVS
-					: AutoFallbackPhase::PHASE_LOCAL_NVS;
-				_fallback_phase_start_ms = now_ms;
-			}
-			else
-			{
-#if !FALLBACK_ENABLE_PHASE_3_WS1001
-				ESP_LOGW(TAG, "Fallback: Active station silent for 5 min, advancing to Phase 4 WS1300 Sweep (Phase 3 bypassed)");
-				_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-				_fallback_phase_start_ms = now_ms;
-				g_sniff_slot = 1; // start on CH0 (slot 1)
-				apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
-#else
-				ESP_LOGW(TAG, "Fallback: Active station silent for 5 min, failing over to Phase 3 WS1001 Dedicated Scan");
-				_fallback_phase = AutoFallbackPhase::PHASE_WS1001_SCAN;
-				_fallback_phase_start_ms = now_ms;
-				apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, 0, WsType::WS_TYPE_1001);
-#endif
-			}
-		}
-		return;
-	}
-
-	// If we are not latched, check if a target is now active/healthy
-	if (cur_status == ActivityStatus::ACTIVE_OK || cur_status == ActivityStatus::ACTIVE_BUSY)
-	{
-		_fallback_phase = AutoFallbackPhase::PHASE_LATCHED;
-		ESP_LOGI(TAG, "Fallback: Target station latched successfully!");
-		return;
-	}
-
-	uint64_t elapsed_ms = (now_ms >= _fallback_phase_start_ms) ? (now_ms - _fallback_phase_start_ms) : 0;
-
-	switch (_fallback_phase)
-	{
-		case AutoFallbackPhase::PHASE_LOCAL_NVS:
-		{
-			if (elapsed_ms >= FALLBACK_PHASE_DURATION_MS)
-			{
-				_fallback_phase_start_ms = now_ms;
-				if (Settings::cloud_ws_profile_ready() &&
-				    Settings::get_cloud_ws_id() != Settings::get_ws_id())
-				{
-					_fallback_phase = AutoFallbackPhase::PHASE_CLOUD_NVS;
-					ESP_LOGI(TAG, "Fallback: Phase 1 (Local NVS) 5-min window expired; checking Phase 2 (Cloud NVS: 0x%08X)",
-						(unsigned int)Settings::get_cloud_ws_id());
-					apply_pair_mode(PairMode::PAIR_MODE_CLOUD, (uint32_t)Settings::get_cloud_ws_id());
-				}
-				else if (Settings::local_ws_profile_ready())
-				{
-					// Stay locked on configured Local NVS station; do not enter blind auto-pair scan that would overwrite Local NVS
-					ESP_LOGI(TAG, "Fallback: Staying locked on configured Local NVS station (0x%08X)",
-						(unsigned int)Settings::get_ws_id());
-				}
-				else
-				{
-#if !FALLBACK_ENABLE_PHASE_3_WS1001
-					_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-					ESP_LOGW(TAG, "Fallback: Advancing directly to Phase 4 (WS1300 Sweep, 16 min) [Phase 3 bypassed]");
-					g_sniff_slot = 1; // start on CH0 (slot 1)
-					apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
-#else
-					_fallback_phase = AutoFallbackPhase::PHASE_WS1001_SCAN;
-					ESP_LOGI(TAG, "Fallback: Advancing to Phase 3 (Dedicated WS1001 Scan on Base 868.0 MHz FSK, 5 min)");
-					apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, 0, WsType::WS_TYPE_1001);
-#endif
-				}
-			}
+		case AutoFallback::Action::NONE:
 			break;
-		}
 
-		case AutoFallbackPhase::PHASE_CLOUD_NVS:
-		{
-			if (elapsed_ms >= FALLBACK_PHASE_DURATION_MS)
-			{
-				_fallback_phase_start_ms = now_ms;
-				if (Settings::local_ws_profile_ready() &&
-				    Settings::get_ws_id() != Settings::get_cloud_ws_id())
-				{
-					_fallback_phase = AutoFallbackPhase::PHASE_LOCAL_NVS;
-					ESP_LOGI(TAG, "Fallback: Phase 2 (Cloud NVS) 5-min window expired; checking Phase 1 (Local NVS: 0x%08X)",
-						(unsigned int)Settings::get_ws_id());
-					apply_pair_mode(PairMode::PAIR_MODE_LOCAL, (uint32_t)Settings::get_ws_id());
-				}
-				else if (Settings::cloud_ws_profile_ready())
-				{
-					// Stay locked on configured Cloud NVS station; do not enter blind auto-pair scan that would overwrite Local NVS
-					ESP_LOGI(TAG, "Fallback: Staying locked on configured Cloud NVS station (0x%08X)",
-						(unsigned int)Settings::get_cloud_ws_id());
-				}
-				else
-				{
-#if !FALLBACK_ENABLE_PHASE_3_WS1001
-					_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-					ESP_LOGW(TAG, "Fallback: Advancing directly to Phase 4 (WS1300 Sweep, 16 min) [Phase 3 bypassed]");
-					g_sniff_slot = 1; // start on CH0 (slot 1)
-					apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
-#else
-					_fallback_phase = AutoFallbackPhase::PHASE_WS1001_SCAN;
-					ESP_LOGI(TAG, "Fallback: Advancing to Phase 3 (Dedicated WS1001 Scan on Base 868.0 MHz FSK, 5 min)");
-					apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, 0, WsType::WS_TYPE_1001);
-#endif
-				}
-			}
+		case AutoFallback::Action::LATCHED:
+			ESP_LOGI(TAG, "Fallback: Target station 0x%08X latched successfully (from phase %s)",
+				(unsigned int)_state.pair_data.id, AutoFallback::phase_name(prev_phase));
 			break;
-		}
 
-		case AutoFallbackPhase::PHASE_WS1001_SCAN:
-		{
-			if (elapsed_ms >= FALLBACK_PHASE_DURATION_MS)
-			{
-				ESP_LOGW(TAG, "Fallback: Phase 3 (Dedicated WS1001 Scan) 5-minute window expired with no packets.");
-				_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-				_fallback_phase_start_ms = now_ms;
-				ESP_LOGI(TAG, "Fallback: Advancing to Phase 4 (Dedicated WS1300 Sweep: CH0-CH7, 2 min per channel, 16 min total)");
-				g_sniff_slot = 1; // start on CH0 (slot 1)
-				apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
-			}
+		case AutoFallback::Action::SWITCH_LOCAL:
+			ESP_LOGW(TAG, "Fallback: %s -> %s (Local NVS target 0x%08X)",
+				AutoFallback::phase_name(prev_phase),
+				AutoFallback::phase_name(_fallback_state.phase),
+				(unsigned int)Settings::get_ws_id());
+			apply_pair_mode(PairMode::PAIR_MODE_LOCAL, (uint32_t)Settings::get_ws_id(), -1, WsType::WS_TYPE_NONE, false);
 			break;
-		}
 
-		case AutoFallbackPhase::PHASE_WS1300_SWEEP:
-		{
-			if (elapsed_ms >= FALLBACK_WS1300_SWEEP_DURATION_MS)
-			{
-				ESP_LOGW(TAG, "Fallback: Phase 4 (WS1300 Sweep) 16-minute window expired with no packets.");
-				_fallback_phase = AutoFallbackPhase::PHASE_COOLDOWN;
-				_fallback_phase_start_ms = now_ms;
-				if (Settings::cloud_ws_profile_ready())
-				{
-					ESP_LOGI(TAG, "Fallback: Entering 30-minute cooldown parked on Cloud target (0x%08X)",
-						(unsigned int)Settings::get_cloud_ws_id());
-					apply_pair_mode(PairMode::PAIR_MODE_CLOUD, (uint32_t)Settings::get_cloud_ws_id());
-				}
-				else if (Settings::local_ws_profile_ready())
-				{
-					ESP_LOGI(TAG, "Fallback: Entering 30-minute cooldown parked on Local target (0x%08X)",
-						(unsigned int)Settings::get_ws_id());
-					apply_pair_mode(PairMode::PAIR_MODE_LOCAL, (uint32_t)Settings::get_ws_id());
-				}
-				else
-				{
-					ESP_LOGI(TAG, "Fallback: Entering 30-minute cooldown in idle sniff mode");
-					apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_ALL);
-				}
-			}
+		case AutoFallback::Action::SWITCH_CLOUD:
+			ESP_LOGW(TAG, "Fallback: %s -> %s (Cloud NVS target 0x%08X)",
+				AutoFallback::phase_name(prev_phase),
+				AutoFallback::phase_name(_fallback_state.phase),
+				(unsigned int)Settings::get_cloud_ws_id());
+			apply_pair_mode(PairMode::PAIR_MODE_CLOUD, (uint32_t)Settings::get_cloud_ws_id(), -1, WsType::WS_TYPE_NONE, false);
 			break;
-		}
 
-		case AutoFallbackPhase::PHASE_COOLDOWN:
-		{
-			if (elapsed_ms >= FALLBACK_COOLDOWN_DURATION_MS)
-			{
-				ESP_LOGI(TAG, "Fallback: 30-minute cooldown complete (~1h full cycle finished); restarting recovery loop from Phase 1");
-				reset_fallback_state_machine();
-				if (_fallback_phase == AutoFallbackPhase::PHASE_LOCAL_NVS)
-				{
-					apply_pair_mode(PairMode::PAIR_MODE_LOCAL, (uint32_t)Settings::get_ws_id());
-				}
-				else if (_fallback_phase == AutoFallbackPhase::PHASE_CLOUD_NVS)
-				{
-					apply_pair_mode(PairMode::PAIR_MODE_CLOUD, (uint32_t)Settings::get_cloud_ws_id());
-				}
-				else
-				{
-#if !FALLBACK_ENABLE_PHASE_3_WS1001
-					_fallback_phase = AutoFallbackPhase::PHASE_WS1300_SWEEP;
-					g_sniff_slot = 1;
-					apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300);
-#else
-					_fallback_phase = AutoFallbackPhase::PHASE_WS1001_SCAN;
-					apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, 0, WsType::WS_TYPE_1001);
-#endif
-				}
-			}
+		case AutoFallback::Action::SWITCH_WS1001_SCAN:
+			ESP_LOGW(TAG, "Fallback: %s -> Phase 3 (Dedicated WS1001 Auto-Latch Scan on Base, 5 min)",
+				AutoFallback::phase_name(prev_phase));
+			apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1001, false);
 			break;
-		}
 
-		default:
+		case AutoFallback::Action::SWITCH_WS1300_SWEEP:
+			ESP_LOGW(TAG, "Fallback: %s -> Phase 4 (Dedicated WS1300 Auto-Latch Sweep CH0-CH7, 2 min/ch, 16 min total)",
+				AutoFallback::phase_name(prev_phase));
+			g_sniff_slot = 1; // start on CH0 (slot 1)
+			_sniff_slot_tuned_ts_ms = now_ms;
+			apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_1300, false);
+			break;
+
+		case AutoFallback::Action::SWITCH_IDLE_SCAN:
+			ESP_LOGW(TAG, "Fallback: %s -> Phase 5 Cooldown (no saved profiles; idle dual-profile sniff, 30 min)",
+				AutoFallback::phase_name(prev_phase));
+			apply_pair_mode(PairMode::PAIR_MODE_SCAN, 0, -1, WsType::WS_TYPE_ALL, false);
 			break;
 	}
 #endif
@@ -1866,7 +1721,9 @@ void packet_handler_task(void *data)
 					if (g_scan_profile == WsType::WS_TYPE_1001)
 					{
 						_scan_cycle_count++;
-						if (_scan_cycle_count >= 2 && Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
+						if (_scan_cycle_count >= 2 &&
+						    _fallback_state.phase == AutoFallbackPhase::PHASE_MANUAL &&
+						    Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
 						{
 							_scan_completed = true;
 							ESP_LOGI(TAG, "WS1001 user scan sweeps complete (2 passes: quick + deep 5m). Waiting for user action.");
@@ -1898,7 +1755,8 @@ void packet_handler_task(void *data)
 						hold_until_ms = _sniff_slot_tuned_ts_ms + get_ws1300_channel_dwell_ms();
 					}
 				}
-				uint32_t remaining_ms = (uint32_t)(hold_until_ms - Utils::get_tick_ms());
+				uint64_t t_now_ms = Utils::get_tick_ms();
+				uint32_t remaining_ms = (hold_until_ms > t_now_ms) ? (uint32_t)(hold_until_ms - t_now_ms) : 50;
 				if (remaining_ms < 50) remaining_ms = 50;
 				if (next_wait_ms > remaining_ms)
 				{
@@ -1928,7 +1786,9 @@ void packet_handler_task(void *data)
 					else
 					{
 						_scan_cycle_count++;
-						if (_scan_cycle_count >= 2 && Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
+						if (_scan_cycle_count >= 2 &&
+						    _fallback_state.phase == AutoFallbackPhase::PHASE_MANUAL &&
+						    Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
 						{
 							_scan_completed = true;
 							ESP_LOGI(TAG, "WS1300 user scan sweeps complete (Pass 1 quick + Pass 2 deep 5m). Found stations buffered. Waiting for user action.");
@@ -1970,7 +1830,8 @@ void packet_handler_task(void *data)
 						}
 					}
 				}
-				uint32_t remaining_ms = (uint32_t)(hold_until_ms - Utils::get_tick_ms());
+				uint64_t t_now_ms = Utils::get_tick_ms();
+				uint32_t remaining_ms = (hold_until_ms > t_now_ms) ? (uint32_t)(hold_until_ms - t_now_ms) : 50;
 				if (remaining_ms < 50) remaining_ms = 50;
 				if (next_wait_ms > remaining_ms)
 				{
@@ -2074,39 +1935,22 @@ void packet_handler_task(void *data)
 						if (g_scan_profile == WsType::WS_TYPE_1001)
 						{
 							_scan_cycle_count++;
-							if (_scan_cycle_count >= 2 && Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
+							if (_scan_cycle_count >= 2 &&
+							    _fallback_state.phase == AutoFallbackPhase::PHASE_MANUAL &&
+							    Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
 							{
 								_scan_completed = true;
 								ESP_LOGI(TAG, "WS1001 user scan sweeps complete (2 passes: quick + deep 5m). Waiting for user action.");
 								next_wait_ms = 30000;
-								continue;
 							}
-							if (_scan_cycle_count >= 2 && _fallback_phase == AutoFallbackPhase::PHASE_MANUAL)
+							else
 							{
-								if (Settings::local_ws_profile_ready())
-								{
-									ESP_LOGW(TAG, "WS1001 scan sweep (%u cycles) exhausted without finding new station. Restoring saved local station (0x%08X)",
-										(unsigned int)_scan_cycle_count, (unsigned int)Settings::get_ws_id());
-									unlock_state();
-									apply_pair_mode(PairMode::PAIR_MODE_LOCAL, (uint32_t)Settings::get_ws_id());
-									continue;
-								}
-								else if (Settings::cloud_ws_profile_ready())
-								{
-									ESP_LOGW(TAG, "WS1001 scan sweep (%u cycles) exhausted without finding new station. Restoring saved cloud station (0x%08X)",
-										(unsigned int)_scan_cycle_count, (unsigned int)Settings::get_cloud_ws_id());
-									unlock_state();
-									apply_pair_mode(PairMode::PAIR_MODE_CLOUD, (uint32_t)Settings::get_cloud_ws_id());
-									continue;
-								}
+								_ws1001_scan_start_ms = Utils::get_tick_ms();
+								sx126x_rx_cont();
+								next_wait_ms = get_ws1001_channel_dwell_ms();
+								ESP_LOGI(TAG, "WS1001 scan window (cycle %u) refreshed; remaining on base frequency (WS1001-only mode)",
+									(unsigned int)_scan_cycle_count);
 							}
-							_ws1001_scan_start_ms = Utils::get_tick_ms();
-							lock_state();
-							sx126x_rx_cont();
-							unlock_state();
-							next_wait_ms = get_ws1001_channel_dwell_ms();
-							ESP_LOGI(TAG, "WS1001 scan window (cycle %u) refreshed; remaining on base frequency (WS1001-only mode)",
-								(unsigned int)_scan_cycle_count);
 						}
 						else
 						{
@@ -2156,33 +2000,15 @@ void packet_handler_task(void *data)
 						else
 						{
 							_scan_cycle_count++;
-							if (_scan_cycle_count >= 2 && Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
+							if (_scan_cycle_count >= 2 &&
+							    _fallback_state.phase == AutoFallbackPhase::PHASE_MANUAL &&
+							    Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN)
 							{
 								_scan_completed = true;
 								ESP_LOGI(TAG, "WS1300 user scan sweeps complete (Pass 1 quick + Pass 2 deep 5m). Found stations buffered. Waiting for user action.");
 								next_wait_ms = 30000;
-								continue;
 							}
-							if (_scan_cycle_count >= 2 && _fallback_phase == AutoFallbackPhase::PHASE_MANUAL)
-							{
-								if (Settings::local_ws_profile_ready())
-								{
-									ESP_LOGW(TAG, "Scan sweep (%u cycles) exhausted without finding new station. Restoring saved local station (0x%08X)",
-										(unsigned int)_scan_cycle_count, (unsigned int)Settings::get_ws_id());
-									unlock_state();
-									apply_pair_mode(PairMode::PAIR_MODE_LOCAL, (uint32_t)Settings::get_ws_id());
-									continue;
-								}
-								else if (Settings::cloud_ws_profile_ready())
-								{
-									ESP_LOGW(TAG, "Scan sweep (%u cycles) exhausted without finding new station. Restoring saved cloud station (0x%08X)",
-										(unsigned int)_scan_cycle_count, (unsigned int)Settings::get_cloud_ws_id());
-									unlock_state();
-									apply_pair_mode(PairMode::PAIR_MODE_CLOUD, (uint32_t)Settings::get_cloud_ws_id());
-									continue;
-								}
-							}
-							if (g_scan_profile == WsType::WS_TYPE_1300)
+							else if (g_scan_profile == WsType::WS_TYPE_1300)
 							{
 								uint8_t wrap_slot = 1;
 								uint32_t new_hop_ms = get_ws1300_channel_dwell_ms();
@@ -2191,10 +2017,8 @@ void packet_handler_task(void *data)
 								g_sniff_slot = wrap_slot;
 								_sniff_slot_tuned_ts_ms = Utils::get_tick_ms();
 								_sniff_slot_hold_until_ms = 0;
-								lock_state();
 								tune_sniff_slot();
 								sx126x_rx_cont();
-								unlock_state();
 								next_wait_ms = new_hop_ms;
 							}
 							else
@@ -2203,7 +2027,6 @@ void packet_handler_task(void *data)
 								ESP_LOGI(TAG, "WS1300 sweep complete (cycle %u); switching to WS1001 scan (dwell %u ms)",
 									(unsigned int)_scan_cycle_count, (unsigned int)new_ws1001_dwell);
 								_scan_phase = ScanPhase::WS1001;
-								lock_state();
 								set_cur_station_obj(WsType::WS_TYPE_1001);
 								g_receiver_profile = WsType::WS_TYPE_1001;
 								g_sniff_slot = 0;
@@ -2213,7 +2036,6 @@ void packet_handler_task(void *data)
 								_sniff_slot_hold_until_ms = 0;
 								tune_sniff_slot();
 								sx126x_rx_cont();
-								unlock_state();
 								next_wait_ms = new_ws1001_dwell;
 							}
 						}
@@ -3023,8 +2845,8 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 		// --- AUTO-PAIRING FOR UNPAIRED GATEWAY ---
 		// Disabled while a manual listen channel is locked: manual mode is a
 		// pure observation mode for diagnostics
-		bool is_fallback_desperate = (_fallback_phase == AutoFallbackPhase::PHASE_WS1001_SCAN ||
-		                              _fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP);
+		bool is_fallback_desperate = (_fallback_state.phase == AutoFallbackPhase::PHASE_WS1001_SCAN ||
+		                              _fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP);
 
 		if ((g_auto_pair_enabled || is_fallback_desperate) &&
 		    get_pair_state() == PairState::UNPAIRED &&
@@ -3042,7 +2864,7 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 
 			if (active_station->TYPE == WsType::WS_TYPE_1001)
 			{
-				if (_fallback_phase != AutoFallbackPhase::PHASE_WS1300_SWEEP)
+				if (_fallback_state.phase != AutoFallbackPhase::PHASE_WS1300_SWEEP)
 				{
 					Ws1001Decoders::decode_meta_id(&pkt_received, &pair_data.id);
 					memset(pair_data.pubkey, 0xFF, sizeof(pair_data.pubkey));
@@ -3092,7 +2914,7 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 							pkt_type == Ws1300::StaPacketType::SENSORS ? "SENSORS" : "GNSS",
 							(unsigned int)pair_data.id);
 					}
-					else if (_fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
+					else if (_fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
 					{
 						// In Phase 4 (desperate mode): accept ANY found station!
 						uint8_t ch = (g_sniff_slot > 0 && g_sniff_slot <= 8) ? (uint8_t)(g_sniff_slot - 1) : 0;
@@ -3122,7 +2944,7 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 				}
 				else
 				{
-					if (_fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
+					if (_fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
 					{
 						Ws1300Decoders::decode_meta_id(&pkt_received, &pair_data.id);
 						uint8_t ch = (g_sniff_slot > 0 && g_sniff_slot <= 8) ? (uint8_t)(g_sniff_slot - 1) : 0;
@@ -3157,8 +2979,8 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 				// desperate mode MUST auto-pair to restore connectivity without requiring human UI interaction.
 				if ((Settings::get_pair_mode() == PairMode::PAIR_MODE_SCAN || !g_auto_pair_enabled) &&
 				    g_scan_target_id == 0 &&
-				    _fallback_phase != AutoFallbackPhase::PHASE_WS1001_SCAN &&
-				    _fallback_phase != AutoFallbackPhase::PHASE_WS1300_SWEEP)
+				    _fallback_state.phase != AutoFallbackPhase::PHASE_WS1001_SCAN &&
+				    _fallback_state.phase != AutoFallbackPhase::PHASE_WS1300_SWEEP)
 				{
 					can_pair = false;
 				}
@@ -3168,16 +2990,16 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 				// In Phase 3 (WS1001 scan) or Phase 4 (WS1300 sweep), allow pairing with
 				// any candidate station in desperate mode.
 				if (expected_target == 0 &&
-				    (_fallback_phase == AutoFallbackPhase::PHASE_LOCAL_NVS ||
-				     _fallback_phase == AutoFallbackPhase::PHASE_CLOUD_NVS) &&
+				    (_fallback_state.phase == AutoFallbackPhase::PHASE_LOCAL_NVS ||
+				     _fallback_state.phase == AutoFallbackPhase::PHASE_CLOUD_NVS) &&
 				    Settings::cloud_ws_profile_ready())
 				{
 					expected_target = (uint32_t)Settings::get_cloud_ws_id();
 				}
 
 				if (expected_target != 0 &&
-				    _fallback_phase != AutoFallbackPhase::PHASE_WS1001_SCAN &&
-				    _fallback_phase != AutoFallbackPhase::PHASE_WS1300_SWEEP &&
+				    _fallback_state.phase != AutoFallbackPhase::PHASE_WS1001_SCAN &&
+				    _fallback_state.phase != AutoFallbackPhase::PHASE_WS1300_SWEEP &&
 				    pair_data.id != expected_target)
 				{
 					ESP_LOGI(TAG, "Pairable station 0x%08X ignored; target is 0x%08X",
@@ -3233,10 +3055,10 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 						(unsigned int)pair_data.id);
 				}
 
-				if (_fallback_phase == AutoFallbackPhase::PHASE_WS1001_SCAN ||
-				    _fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
+				if (_fallback_state.phase == AutoFallbackPhase::PHASE_WS1001_SCAN ||
+				    _fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP)
 				{
-					_fallback_phase = AutoFallbackPhase::PHASE_LATCHED;
+					AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_LATCHED, Utils::get_tick_ms());
 					if (!is_cloud_match)
 					{
 						_is_fallback_latch = true;
@@ -3624,9 +3446,9 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 			}
 			Settings::commit();
 
-			if (_fallback_phase != AutoFallbackPhase::PHASE_MANUAL)
+			if (_fallback_state.phase != AutoFallbackPhase::PHASE_MANUAL)
 			{
-				_fallback_phase = AutoFallbackPhase::PHASE_LATCHED;
+				AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_LATCHED, Utils::get_tick_ms());
 			}
 
 			ESP_LOGW(TAG,
@@ -3863,6 +3685,14 @@ PktStatus handle_packet_impl(PacketQueueMsg* pkt_msg, PacketCounterSample* count
 		counter_sample->counter = sta_ctx.packet_index;
 		counter_sample->valid = true;
 		counter_sample->station_reset = sta_ctx.reboot_detected;
+	}
+
+	// Opportunistically sniffed packets from bystander/unpaired stations are
+	// logged and recorded in _recent_stations above, but must never report
+	// PktStatus::OK into the paired link activity/fallback tracker.
+	if(foreign_packet)
+	{
+		return PktStatus::IGNORE;
 	}
 
 	if(sta_ctx.is_busy)
@@ -4823,8 +4653,6 @@ ActivityStatus calculate_ws_status(bool ws_timeout, PktStatus ws_packet_state, u
 		return ActivityStatus::INACTIVE;
 	}
 
-	static uint32_t last_seen_ts_ms = 0;
-
 	ActivityStatus calculated_ws_status = ActivityStatus::NONE;
 
 	if(ws_timeout || ws_packet_state == PktStatus::IGNORE || ws_packet_state == PktStatus::NONE)
@@ -4835,7 +4663,9 @@ ActivityStatus calculate_ws_status(bool ws_timeout, PktStatus ws_packet_state, u
 			ws_lost_timeout_ms = get_cur_station()->BUSY_DURATION_SEC * 1000 + WS_PACKET_TIMEOUT_TOLERANCE_MS;
 		}
 
-		if(Utils::get_tick_ms() - last_seen_ts_ms > ws_lost_timeout_ms)
+		uint64_t now_ms = Utils::get_tick_ms();
+		uint64_t silent_ms = (now_ms >= _last_valid_packet_seen_ms) ? (now_ms - _last_valid_packet_seen_ms) : 0;
+		if(silent_ms > ws_lost_timeout_ms)
 		{
 			return ActivityStatus::INACTIVE;
 		}
@@ -4850,7 +4680,7 @@ ActivityStatus calculate_ws_status(bool ws_timeout, PktStatus ws_packet_state, u
 		}	
 	}
 
-	last_seen_ts_ms = Utils::get_tick_ms();
+	_last_valid_packet_seen_ms = Utils::get_tick_ms();
 
 	if(ws_packet_state == PktStatus::BAD_DATA)
 	{
@@ -5055,8 +4885,13 @@ void unpair(bool wipe_nvs)
 	set_pair_state(PairState::UNPAIRED, nullptr, wipe_nvs);
 	set_activity_status(ActivityStatus::INACTIVE);
 	_last_valid_packet_rx_ms = 0;
+	_last_valid_packet_seen_ms = Utils::get_tick_ms();
 	g_sniff_mode_enabled = true; // Automatically turn sniff mode back ON when unpairing
 	g_auto_pair_enabled = true;  // Restore auto-pairing functionality
+	if (wipe_nvs)
+	{
+		reset_fallback_state_machine();
+	}
 	unlock_state();
 
 	MeshTelemetry::reset_baseline();
@@ -5081,7 +4916,7 @@ void unpair(bool wipe_nvs)
  * outcome of a successful SCAN, not a directly commandable state)
  ******************************************************************************/
 RetResult apply_pair_mode(PairMode mode, uint32_t scan_target_id,
-	int8_t requested_target_slot, WsType scan_profile)
+	int8_t requested_target_slot, WsType scan_profile, bool persist_to_nvs)
 {
 	if(mode == PairMode::PAIR_MODE_LOCAL && !Settings::local_ws_profile_ready())
 	{
@@ -5448,14 +5283,45 @@ RetResult apply_pair_mode(PairMode mode, uint32_t scan_target_id,
 			return RET_INVALID_PARAMS;
 	}
 
-	if(Settings::commit_blocking() != RET_OK)
+	if(persist_to_nvs)
 	{
-		return RET_ERROR;
+		if(mode == PairMode::PAIR_MODE_CLOUD)
+		{
+			_boot_prefer_cloud = true;
+		}
+		else if(mode == PairMode::PAIR_MODE_LOCAL)
+		{
+			_boot_prefer_cloud = false;
+		}
+
+		if(Settings::commit_blocking() != RET_OK)
+		{
+			return RET_ERROR;
+		}
+	}
+	else
+	{
+		lock_state();
+		_state.activity_status = ActivityStatus::NONE;
+		_state.activity_status_changed_ts_sec = Utils::get_tick_sec();
+		_last_valid_packet_seen_ms = Utils::get_tick_ms();
+		_state.packet_reception = 0;
+		_state.lost_timeslot_streak = 0;
+		PacketReception::reset(&_packet_reception_counter_window);
+
+		GlobalEvents::WsInfoChangedEvent info_changed_evt = {};
+		info_changed_evt.station = get_cur_station();
+		info_changed_evt.pair_state = _state.pair_state;
+		memcpy(&info_changed_evt.pair_data, &_state.pair_data, sizeof(info_changed_evt.pair_data));
+		info_changed_evt.freq_desc = get_freq_desc(nullptr, Settings::get_freq_region());
+		GlobalEvents::publish(GlobalEvents::EventId::WS_INFO_CHANGED, &info_changed_evt, sizeof(info_changed_evt));
+		unlock_state();
 	}
 
 	notify_sniff_mode_toggled(); // wake handler task, retune, restart RX
 
-	ESP_LOGI(TAG, "Pair mode applied: %d (0=OFF 1=CLOUD 2=LOCAL 3=SCAN)", (int)mode);
+	ESP_LOGI(TAG, "Pair mode applied: %d (0=OFF 1=CLOUD 2=LOCAL 3=SCAN, persist=%d)",
+		(int)mode, persist_to_nvs ? 1 : 0);
 
 	return RET_OK;
 }
@@ -6018,7 +5884,7 @@ void retune_for_current_state()
 		// Unknown/passive SCAN still starts on base and sweeps all nine slots.
 		g_sniff_slot = g_scan_target_slot >= 0
 			? (uint8_t)g_scan_target_slot
-			: (_fallback_phase == AutoFallbackPhase::PHASE_WS1300_SWEEP ? (g_sniff_slot >= 1 && g_sniff_slot <= 8 ? g_sniff_slot : 1) : 0);
+			: (_fallback_state.phase == AutoFallbackPhase::PHASE_WS1300_SWEEP ? (g_sniff_slot >= 1 && g_sniff_slot <= 8 ? g_sniff_slot : 1) : 0);
 		tune_sniff_slot();
 	}
 	else if(g_sniff_mode_enabled && get_pair_state() == PairState::UNPAIRED &&
@@ -6067,8 +5933,7 @@ RetResult set_manual_listen_slot(int8_t slot)
 	g_manual_listen_slot = slot;
 	if (slot >= 0)
 	{
-		_fallback_phase = AutoFallbackPhase::PHASE_MANUAL;
-		_fallback_manual_override = true;
+		AutoFallback::set_phase(_fallback_state, AutoFallbackPhase::PHASE_MANUAL, Utils::get_tick_ms());
 	}
 	else
 	{

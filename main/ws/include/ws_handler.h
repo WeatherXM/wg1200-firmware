@@ -4,6 +4,7 @@
 #include "ws/supported/ws_1001/include/ws_1001.h"
 #include "ws/supported/ws_1300/include/ws_1300.h"
 #include "ws/include/ws_base.h"
+#include "ws/include/auto_fallback.h"
 #include "struct.h"
 
 namespace WsHandler
@@ -144,7 +145,8 @@ bool sx126x_tx_meshcore(uint8_t *buffer, uint8_t size, uint32_t freq_hz,
                         const RadioLease *lease = nullptr);
 RetResult apply_pair_mode(PairMode mode, uint32_t scan_target_id = 0,
 	int8_t requested_target_slot = -1,
-	WsType scan_profile = WsType::WS_TYPE_NONE);
+	WsType scan_profile = WsType::WS_TYPE_NONE,
+	bool persist_to_nvs = true);
 PktStatus get_last_packet_status();
 ActivityStatus get_activity_status();
 const char * get_activity_status_title(ActivityStatus status);
@@ -270,15 +272,7 @@ void clear_recent_stations();
  * Total Cycle: 5m + (5m) + 5m + 16m + 30m = ~56 to 61 minutes (~1 hour).
  * Latching Rule: Discovered stations write strictly to Local NVS, preserving Cloud NVS.
  */
-enum class AutoFallbackPhase {
-	PHASE_LOCAL_NVS = 0,     // Phase 1: Local NVS station
-	PHASE_CLOUD_NVS = 1,     // Phase 2: Cloud NVS station (if different)
-	PHASE_WS1001_SCAN = 2,   // Phase 3: Dedicated WS1001 scan on Base (868.0 MHz FSK)
-	PHASE_WS1300_SWEEP = 3,  // Phase 4: Dedicated WS1300 sweep (CH0-CH7, 2 min per channel)
-	PHASE_COOLDOWN = 4,      // Phase 5: 30-minute cooldown parked on primary target
-	PHASE_LATCHED = 5,       // Station latched and locked to Local NVS
-	PHASE_MANUAL = 6         // Manual override from Web UI / user command
-};
+using AutoFallbackPhase = AutoFallback::Phase;
 AutoFallbackPhase get_fallback_phase();
 uint32_t get_fallback_seconds_remaining();
 const char* get_fallback_phase_name();

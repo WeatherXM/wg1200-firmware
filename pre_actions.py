@@ -17,13 +17,31 @@ def get_git_commit():
         commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL).decode("utf-8").strip()
         if not commit:
             return ""
-        # Check if the repository has any uncommitted changes (dirty)
-        # git diff --quiet exits with 1 if there are changes, 0 if clean
-        status = subprocess.run(["git", "diff", "--quiet"], stderr=subprocess.DEVNULL)
-        dirty = "-dirty" if status.returncode != 0 else ""
+        dirty = "-dirty" if tracked_changes() else ""
         return f"g{commit}{dirty}"
     except Exception:
         return ""
+
+def tracked_changes():
+    # Staged AND unstaged changes to tracked files (untracked/ignored files are not
+    # part of the firmware identity). `git diff --quiet` alone missed staged changes.
+    out = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"],
+                                  stderr=subprocess.DEVNULL).decode("utf-8")
+    return [line[3:] for line in out.splitlines() if line.strip()]
+
+# Release / CI builds: refuse to build from a tree with uncommitted tracked changes.
+# This also covers FIRMWARE_VERSION=X.Y.Z overrides, which carry no -g<sha>/-dirty suffix
+# and would otherwise hide a dirty tree behind a clean-looking version.
+if os.environ.get("WXM_FORBID_DIRTY", "0") == "1":
+    try:
+        _changed = tracked_changes()
+    except Exception as e:
+        print(f"--- ERROR: WXM_FORBID_DIRTY=1 but git state is unreadable: {e} ---")
+        env.Exit(1)
+    if _changed:
+        print("--- ERROR: WXM_FORBID_DIRTY=1 and tracked files are modified: " + ", ".join(_changed[:8]) + " ---")
+        env.Exit(1)
+    print("--- WXM_FORBID_DIRTY=1: working tree clean ---")
 
 def write_file_if_changed(filepath, content):
     if os.path.exists(filepath):
@@ -132,63 +150,11 @@ def ensure_espidf_vfs_select_patch():
 
 ensure_espidf_vfs_select_patch()
 
-def ensure_ws_client_psram_stack_patch():
-    ws_path = "managed_components/espressif__esp_websocket_client/esp_websocket_client.c"
-    if not os.path.exists(ws_path):
-        return
-    try:
-        with open(ws_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        if "CONFIG_SPIRAM_FETCH_INSTRUCTIONS" in content:
-            return
-        updated = content
-        if '#include "esp_heap_caps.h"' not in updated:
-            updated = updated.replace(
-                '#include "freertos/task.h"',
-                '#include "freertos/task.h"\n#include "freertos/idf_additions.h"\n#include "esp_heap_caps.h"',
-                1
-            )
-        updated = updated.replace(
-            "    vTaskDelete(NULL);\n}\n\nesp_err_t esp_websocket_client_start",
-            "    vTaskDeleteWithCaps(NULL);\n}\n\nesp_err_t esp_websocket_client_start",
-            1
-        )
-        new_create = (
-            '#if defined(CONFIG_SPIRAM_FETCH_INSTRUCTIONS) && defined(CONFIG_SPIRAM_RODATA)\n'
-            '    if (xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
-            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
-            '                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE &&\n'
-            '        xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
-            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
-            '                                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) != pdTRUE) {\n'
-            '#else\n'
-            '    if (xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
-            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
-            '                                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) != pdTRUE) {\n'
-            '#endif'
-        )
-        old_patched_create = (
-            '    if (xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
-            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
-            '                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE &&\n'
-            '        xTaskCreatePinnedToCore(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
-            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id) != pdTRUE) {'
-        )
-        old_orig_create = (
-            '    if (xTaskCreatePinnedToCore(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
-            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id) != pdTRUE) {'
-        )
-        if old_patched_create in updated:
-            updated = updated.replace(old_patched_create, new_create, 1)
-        elif old_orig_create in updated:
-            updated = updated.replace(old_orig_create, new_create, 1)
-        if updated != content:
-            write_file_if_changed(ws_path, updated)
-            print("--- Applied XIP-safe PSRAM stack patch to managed_components/espressif__esp_websocket_client/esp_websocket_client.c ---")
-    except Exception as e:
-        print(f"--- Warning: Could not check/apply esp_websocket_client.c patch: {e} ---")
-
-ensure_ws_client_psram_stack_patch()
+# NOTE: the esp_websocket_client PSRAM task-stack patch is NOT applied here.
+# The IDF component manager restores managed_components/ on every CMake
+# configure (PlatformIO sets IDF_COMPONENT_OVERWRITE_MANAGED_COMPONENTS=1), which
+# silently reverted an in-place patch on clean builds. See CMakeLists.txt and
+# tools/ws_psram_stack_patch.py for the build-local replacement.
 
 def generate_compressed_dashboard():
     import gzip
@@ -202,7 +168,16 @@ def generate_compressed_dashboard():
     if not match:
         return
     html_text = match.group(1)
-    gz_data = gzip.compress(html_text.encode("utf-8"), compresslevel=9, mtime=0)
+    html_bytes = html_text.encode("utf-8")
+    if os.path.exists(out_header):
+        try:
+            with open(out_header, "r", encoding="utf-8") as f:
+                existing_gz = bytes(int(x, 16) for x in re.findall(r'0x([0-9a-fA-F]{2})', f.read()))
+            if existing_gz and gzip.decompress(existing_gz) == html_bytes:
+                return
+        except Exception:
+            pass
+    gz_data = gzip.compress(html_bytes, compresslevel=9, mtime=0)
     lines = [
         '#pragma once',
         '#include <stdint.h>',

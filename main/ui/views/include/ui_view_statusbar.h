@@ -32,17 +32,16 @@ class View : public UiTypes::ContainerBase<View>
   private:
 	
 	UiTypes::LabelComponent _lbl_datetime;
-	UiTypes::IconComponent _icon_nav_index_0;
-	UiTypes::IconComponent _icon_nav_index_1;
-	UiTypes::IconComponent _icon_nav_index_2;
-	UiTypes::IconComponent _icon_nav_index_3;
+	lv_obj_t *_nav_dots[4] = {};
+	uint8_t _active_nav_index = 1;
 	UiTypes::StatusIconComponent _icon_ws;
 	UiTypes::StatusIconComponent _icon_tb;
 	UiTypes::StatusIconComponent _icon_gps;
 	UiTypes::StatusIconComponent _icon_wifi;
 
-	const uint16_t _nav_bullet_width = 15;
-	const uint16_t _nav_bullet_gap = 4;
+	const uint16_t _nav_dot_size = 10;
+	const uint16_t _nav_pill_width = 22;
+	const uint16_t _nav_dot_gap = 6;
 	const uint16_t _icon_width = 30;
 	const uint16_t _icon_gap = 8;
 	const uint16_t _left_offset = 6;

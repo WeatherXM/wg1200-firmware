@@ -9,19 +9,16 @@ View &View::create(lv_obj_t *parent)
 	_parent_lv_obj = parent;
 	_self_lv_obj = lv_obj_create(_parent_lv_obj);
 	lv_obj_remove_style_all(_self_lv_obj);
-	color_bg(UI_COLOR_BG_DARK);
-	border_color(UI_COLOR_SECONDARY_DARK);
+	color_bg(UI_COLOR_PRIMARY_DARK);
+	border_color(lv_color_hex(WXM_HEX_CYAN_BORDER));
 	border_width(1);
-	radius(UI_ITEM_RADIUS);
-	lv_obj_set_style_shadow_width(_self_lv_obj, 30, LV_PART_MAIN);
-	lv_obj_set_style_shadow_spread(_self_lv_obj, 0, LV_PART_MAIN);
-	lv_obj_set_style_shadow_color(_self_lv_obj, UI_COLOR_SECONDARY_DARK, LV_PART_MAIN);
-	lv_obj_set_style_shadow_opa(_self_lv_obj, LV_OPA_50, LV_PART_MAIN);
+	radius(16);
+	lv_obj_set_style_shadow_width(_self_lv_obj, 0, LV_PART_MAIN);
 
 	_fail_streak_count = 0;
 
 	_lbl_title.create(_self_lv_obj)
-		.font(&lv_font_montserrat_20)
+		.font(&UiResources::ui_font_montserrat_24_bold)
 		.color(UI_TEXT_COLOR_LIGHT)
 		.text("Please Wait")
 		.text_align(LV_TEXT_ALIGN_CENTER)
@@ -29,13 +26,13 @@ View &View::create(lv_obj_t *parent)
 
 	_spinner_wait.create(_self_lv_obj)
 		.size(70, 70)
-		.color_arc_bg(lv_color_hex(0x292931))
+		.color_arc_bg(lv_color_hex(WXM_HEX_BORDER))
 		.color_arc_line(UI_COLOR_SECONDARY_DARK)
 		.align(LV_ALIGN_TOP_MID, 0, 136);
 
 	_btn_close.create(_self_lv_obj)
 		.title("Close")
-		.size(344, 40)
+		.size(344, 42)
 		.align(LV_ALIGN_BOTTOM_MID, 0, -20);
 
 	_icon_fail.create(_self_lv_obj)
@@ -63,7 +60,7 @@ View &View::create(lv_obj_t *parent)
 
 	_lbl_claim_instr.create(_self_lv_obj)
 		.font(&lv_font_montserrat_16)
-		.color(UI_COLOR_SECONDARY_DARK)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text("Open your mobile app and add a new\n\
 device by following the instructions.")
 		.text_align(LV_TEXT_ALIGN_CENTER)	
@@ -72,7 +69,7 @@ device by following the instructions.")
 
 	_lbl_fail_instr.create(_self_lv_obj)
 		.font(&lv_font_montserrat_16)
-		.color(UI_COLOR_SECONDARY_DARK)
+		.color(UI_TEXT_COLOR_MUTED)
 		.text("Something is wrong with device\n\
 cloud connectivity. Please close this \n\
 window and make sure your device\n\

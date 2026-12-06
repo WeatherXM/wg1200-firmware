@@ -22,7 +22,11 @@ enum class PolReason
 {
 	NONE = 0,
 	NO_LOCATION_DATA,
-	LOCATION_NOT_VERIFIED
+	LOCATION_NOT_VERIFIED,
+	/** Gateway is unlocked (UNLOCKED_OPEN_EDITION): location cannot be verified */
+	UNLOCKED_OPEN_EDITION,
+	/** Any other non-empty reason this firmware does not know: never "verified" */
+	UNKNOWN
 };
 
 struct DevInfo
@@ -34,6 +38,8 @@ struct DevInfo
 
 void req_rewards_data();
 void req_dev_info_data();
+bool get_cached_address(char* out, size_t out_len);
+bool get_cached_cell_index(char* out, size_t out_len);
 
 void init();
 

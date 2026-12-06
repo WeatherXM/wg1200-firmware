@@ -47,11 +47,13 @@
 
 #include "app_config.h"
 #include "backlight.h"
+#include "ws/include/cloud_msg_sniff.h"
 #include "esp_openclaw_node.h"
 #include "lv_port.h"
 #include "lvgl.h"
 #include "mdns_discovery.h"
 #include "pressure.h"
+#include "public_api.h"
 #include "settings.h"
 #include "state_sniffer.h"
 #include "tca9535.h"
@@ -61,6 +63,7 @@
 #include "wifi.h"
 #include "ws/include/ws_data.h"
 #include "ws/include/ws_fields.h"
+#include "ws/include/ws_gps.h"
 #include "ws/include/ws_handler.h"
 #ifndef CONFIG_SCREENLESS
 #include "ui/views/include/ui_view_sniffer.h"
@@ -93,9 +96,46 @@ static TaskHandle_t g_sup_task_handle = nullptr;
 static std::atomic<bool> g_ota_active{false};
 static std::atomic<bool> g_nvs_save_pending{false};
 static std::atomic<bool> g_oc_needs_reconnect{false};
+static std::atomic<bool> g_cloud_needs_reconnect{false};
+static std::atomic<bool> g_cloud_rpc_busy{false};
+static std::atomic<bool> g_pair_approval_active{false};
+static std::atomic<bool> g_cloud_disconnected{false};
+static uint32_t g_cloud_backoff_ms = 8000;
+static uint32_t g_cloud_retry_ms = 0;
+static char g_cloud_pending_token[65] = {};
+// Flash writes run only on the supervisor's internal DRAM stack.
+static SemaphoreHandle_t g_cloud_commit_mutex = nullptr;
+static SemaphoreHandle_t g_cloud_commit_done = nullptr;
+static std::atomic<bool> g_cloud_commit_pending{false};
+// Request slot. Written by persist_cloud_credentials() and snapshotted by the supervisor
+// under g_cloud_commit_slot_mux; the sequence number pairs a result with its request so a
+// caller that timed out can never be answered by, or answer for, another request.
+static portMUX_TYPE g_cloud_commit_slot_mux = portMUX_INITIALIZER_UNLOCKED;
+static char g_cloud_commit_token[65] = {};
+static bool g_cloud_commit_paired = false;
+static uint32_t g_cloud_commit_seq = 0;
+static uint32_t g_cloud_commit_done_seq = 0;
+static esp_err_t g_cloud_commit_result = ESP_FAIL;
+static constexpr TickType_t CLOUD_COMMIT_TIMEOUT_TICKS = pdMS_TO_TICKS(5000);
+// Set at boot when a 0.9.1 unit has a device token but no `cld_paired` key yet.
+static std::atomic<bool> g_cloud_paired_migration_pending{false};
+static bool persist_cloud_credentials(const char *token, bool paired);
+static void pair_approval_complete(cJSON *status, void *ctx);
+static cJSON *busy_payload() {
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "ok", false);
+    cJSON_AddStringToObject(r, "error", "device_busy");
+    return r;
+}
+static std::atomic<bool> g_oc_force_explicit_auth{false};
 
 EXT_RAM_BSS_ATTR static Config g_cfg = {};
 EXT_RAM_BSS_ATTR static RuntimeStatus g_status = {};
+// Last "bridge.clients" snapshot from the cloud bridge. Guarded by g_state_mutex. Kept across a
+// bridge disconnect (the UI greys the rows out) and cleared only when the station unpairs.
+EXT_RAM_BSS_ATTR static CloudClientInfo g_cloud_clients[kMaxCloudClients] = {};
+static uint8_t g_cloud_client_count = 0;
+static bool g_cloud_clients_synced = false; // a snapshot has arrived since boot / last unpair
 static bool g_initialized = false;
 
 // Buzzer queue & task
@@ -115,6 +155,7 @@ struct TouchAskState {
     int option_count;
     char status[20]; // "idle", "pending", "answered", "timeout", "cancelled"
     char selected[48];
+    char session_key[128];
     int64_t created_at;
     int64_t answered_at;
     uint32_t timeout_s;
@@ -140,6 +181,7 @@ enum class WorkKind : uint8_t {
     OUTBOUND_EVENT = 2,
     ASK_ASYNC_COMPLETE = 3,
     UI_VISIBILITY_SYNC = 4,
+    CLOUD_PAIR_REQUEST = 5,
 };
 
 struct WorkItem {
@@ -151,6 +193,8 @@ struct WorkItem {
     cJSON *ask_json;
 };
 static QueueHandle_t g_worker_queue = nullptr;
+// Set by request_cloud_pairing_async(), cleared by the worker once the pairing attempt has finished.
+static std::atomic<bool> g_cloud_pair_request_pending{false};
 
 // LVGL top-layer overlay widgets
 #ifndef CONFIG_SCREENLESS
@@ -158,6 +202,14 @@ static lv_obj_t *g_overlay_root = nullptr;
 static lv_obj_t *g_toast_root = nullptr;
 static lv_timer_t *g_overlay_timer = nullptr;
 static lv_timer_t *g_toast_timer = nullptr;
+static lv_timer_t *g_pair_countdown_timer = nullptr;
+static lv_obj_t *g_pair_countdown_label = nullptr;
+static void pair_countdown_cb(lv_timer_t *) {
+    RuntimeStatus st = get_runtime_status();
+    uint32_t now = (uint32_t)time(NULL);
+    uint32_t left = st.cloud_pair_expires_at > now ? st.cloud_pair_expires_at - now : 0;
+    if (g_pair_countdown_label) lv_label_set_text_fmt(g_pair_countdown_label, "Expires in %u:%02u", (unsigned)(left / 60), (unsigned)(left % 60));
+}
 static uint16_t *g_canvas_rgb565 = nullptr;
 static lv_img_dsc_t g_canvas_dsc = {};
 #endif
@@ -272,6 +324,7 @@ static void enqueue_ui_visibility_sync() {
 static void load_config_from_nvs() {
     memset(&g_cfg, 0, sizeof(g_cfg));
     g_cfg.openclaw_enabled = false;
+    snprintf(g_cfg.openclaw_session_key, sizeof(g_cfg.openclaw_session_key), "main");
     g_cfg.lan_bridge_enabled = false;
     g_cfg.cloud_bridge_enabled = false;
     snprintf(g_cfg.cloud_bridge_url, sizeof(g_cfg.cloud_bridge_url),
@@ -293,12 +346,28 @@ static void load_config_from_nvs() {
         nvs_get_str(h, "oc_uri", g_cfg.openclaw_gw_uri, &len);
         len = sizeof(g_cfg.openclaw_gw_token);
         nvs_get_str(h, "oc_tok", g_cfg.openclaw_gw_token, &len);
+        len = sizeof(g_cfg.openclaw_session_key);
+        if (nvs_get_str(h, "oc_sess", g_cfg.openclaw_session_key, &len) != ESP_OK ||
+            g_cfg.openclaw_session_key[0] == '\0') {
+            snprintf(g_cfg.openclaw_session_key, sizeof(g_cfg.openclaw_session_key), "main");
+        }
         len = sizeof(g_cfg.default_camera_url);
         nvs_get_str(h, "cam_url", g_cfg.default_camera_url, &len);
         len = sizeof(g_cfg.cloud_bridge_url);
         nvs_get_str(h, "cld_url", g_cfg.cloud_bridge_url, &len);
         len = sizeof(g_cfg.cloud_device_token);
         nvs_get_str(h, "cld_tok", g_cfg.cloud_device_token, &len);
+        esp_err_t paired_err = nvs_get_u8(h, "cld_paired", &u8);
+        if (paired_err == ESP_OK) {
+            g_cfg.cloud_paired = (u8 != 0);
+        } else if (paired_err == ESP_ERR_NVS_NOT_FOUND && g_cfg.cloud_device_token[0] != '\0') {
+            // 0.9.1 -> 0.9.3 migration: 0.9.1 had no `cld_paired` key and stored `cld_tok`
+            // only once the gateway was paired. Keep that pairing across the OTA. The key
+            // itself is written by the supervisor (internal DRAM stack), not from here.
+            g_cfg.cloud_paired = true;
+            g_cloud_paired_migration_pending.store(true);
+            ESP_LOGI(TAG, "Cloud AI pairing carried over from 0.9.1 (cld_paired absent, token present)");
+        }
 
         int32_t v_milli = 0;
         if (nvs_get_i32(h, "th_gust", &v_milli) == ESP_OK) {
@@ -331,9 +400,10 @@ static void save_config_to_nvs_on_dram_stack() {
     nvs_set_str(h, "oc_setup", snap.openclaw_setup_code);
     nvs_set_str(h, "oc_uri", snap.openclaw_gw_uri);
     nvs_set_str(h, "oc_tok", snap.openclaw_gw_token);
+    nvs_set_str(h, "oc_sess", snap.openclaw_session_key[0] ? snap.openclaw_session_key : "main");
     nvs_set_str(h, "cam_url", snap.default_camera_url);
     nvs_set_str(h, "cld_url", snap.cloud_bridge_url);
-    nvs_set_str(h, "cld_tok", snap.cloud_device_token);
+    // cld_tok/cld_paired are committed together by persist_cloud_credentials().
 
     nvs_set_i32(h, "th_gust", (int32_t)roundf(snap.wind_gust_ms_threshold * 100.0f));
     nvs_set_i32(h, "th_rain", (int32_t)roundf(snap.rain_rate_mmh_threshold * 100.0f));
@@ -350,6 +420,7 @@ void set_ota_active(bool active) {
     refresh_active_flag_locked();
     unlock_state();
     g_oc_needs_reconnect.store(true, std::memory_order_relaxed);
+    g_cloud_needs_reconnect.store(true, std::memory_order_relaxed);
     wake_supervisor();
 }
 
@@ -474,10 +545,11 @@ static bool apply_buzzer_pattern_name(
         *out_gap_ms = 90;
         return true;
     }
-    if (strcasecmp(pattern, "alarm") == 0 || strcasecmp(pattern, "critical") == 0) {
-        *out_dur_ms = 280;
+    if (strcasecmp(pattern, "alarm") == 0 || strcasecmp(pattern, "critical") == 0 ||
+        strcasecmp(pattern, "siren") == 0) {
+        *out_dur_ms = 100;
         *out_count = 5;
-        *out_gap_ms = 100;
+        *out_gap_ms = 70;
         return true;
     }
     return false;
@@ -536,6 +608,39 @@ static void add_finite_or_null(cJSON *obj, const char *key, float val, int decim
     } else {
         cJSON_AddNullToObject(obj, key);
     }
+}
+
+struct StationLocation {
+    bool has_coords = false;
+    float lat = NAN;
+    float lon = NAN;
+    char address[64] = {};
+    char h3_cell[24] = {};
+};
+
+static StationLocation get_station_location() {
+    StationLocation loc = {};
+    WsGps::GpsData gps = {};
+    WsGps::get_last_gps_data(&gps);
+    if (WsGps::gps_data_has_required_fields(&gps)) {
+        float lat = NAN, lon = NAN;
+        if (WsFields::get_field_val_from_pack(&gps.field_pack, WsFields::FieldType::GPS_LAT, NULL, &lat) == WsCommon::RetRes::OK &&
+            WsFields::get_field_val_from_pack(&gps.field_pack, WsFields::FieldType::GPS_LON, NULL, &lon) == WsCommon::RetRes::OK &&
+            std::isfinite(lat) && std::isfinite(lon) &&
+            lat >= -90.0f && lat <= 90.0f && lon >= -180.0f && lon <= 180.0f) {
+            loc.has_coords = true;
+            loc.lat = lat;
+            loc.lon = lon;
+        }
+    }
+    PublicApi::get_cached_address(loc.address, sizeof(loc.address));
+    if (!PublicApi::get_cached_cell_index(loc.h3_cell, sizeof(loc.h3_cell)) && loc.has_coords) {
+        uint64_t h3 = WsGps::calc_h3_index();
+        if (h3 != 0) {
+            WsGps::get_cell_id_str(h3, loc.h3_cell, sizeof(loc.h3_cell));
+        }
+    }
+    return loc;
 }
 
 cJSON *action_weather_read() {
@@ -624,8 +729,34 @@ cJSON *action_weather_read() {
     add_finite_or_null(root, "solar_irradiance_wm2", raw_solar, 1);
 
     if (rssi_avail) cJSON_AddNumberToObject(root, "lora_rssi_dbm", rssi_dbm);
-    if (bat_mv_avail) cJSON_AddNumberToObject(root, "battery_mv", bat_mv);
-    if (bat_low_avail) cJSON_AddBoolToObject(root, "battery_low", bat_low);
+    if (bat_mv_avail && bat_mv > 0 && bat_mv < 5100) {
+        cJSON_AddNumberToObject(root, "battery_mv", bat_mv);
+    } else {
+        cJSON_AddNullToObject(root, "battery_mv");
+    }
+    if (bat_low_avail) {
+        cJSON_AddBoolToObject(root, "battery_low", bat_low);
+    } else {
+        cJSON_AddNullToObject(root, "battery_low");
+    }
+
+    // Station location metadata (when known via paired GPS or WeatherXM Public API)
+    StationLocation loc = get_station_location();
+    if (loc.has_coords || loc.address[0] != '\0' || loc.h3_cell[0] != '\0') {
+        cJSON *loc_obj = cJSON_CreateObject();
+        if (loc.address[0] != '\0') cJSON_AddStringToObject(loc_obj, "address", loc.address);
+        else cJSON_AddNullToObject(loc_obj, "address");
+        if (loc.has_coords) {
+            add_finite_or_null(loc_obj, "lat", loc.lat, 5);
+            add_finite_or_null(loc_obj, "lon", loc.lon, 5);
+        } else {
+            cJSON_AddNullToObject(loc_obj, "lat");
+            cJSON_AddNullToObject(loc_obj, "lon");
+        }
+        if (loc.h3_cell[0] != '\0') cJSON_AddStringToObject(loc_obj, "h3_cell", loc.h3_cell);
+        else cJSON_AddNullToObject(loc_obj, "h3_cell");
+        cJSON_AddItemToObject(root, "location", loc_obj);
+    }
 
     // Also include active user display units for convenience
     const auto *t_desc = Units::get_temp_unit_desc(nullptr, Settings::get_temp_unit());
@@ -861,6 +992,8 @@ static void destroy_overlay_locked(
     bool *out_was_cancelled = nullptr) {
     if (out_was_cancelled != nullptr) *out_was_cancelled = false;
 
+    if (g_pair_countdown_timer) { lv_timer_del(g_pair_countdown_timer); g_pair_countdown_timer = nullptr; }
+    g_pair_countdown_label = nullptr;
     if (g_overlay_timer != nullptr) {
         lv_timer_del(g_overlay_timer);
         g_overlay_timer = nullptr;
@@ -962,7 +1095,7 @@ static void overlay_dismiss_btn_cb(lv_event_t *e) {
     destroy_overlay_locked();
 }
 
-static void show_toast_banner(const char *text, uint32_t accent_rgb = 0x38BDF8, uint32_t ttl_ms = 4000) {
+static void show_toast_banner(const char *text, uint32_t accent_rgb = 0x00D5FF, uint32_t ttl_ms = 4000) {
     if (text == nullptr || text[0] == '\0') return;
     Backlight::turn_screen_on(BACKLIGHT_WAKE_PROGRAMMATIC);
     lv_port_sem_take();
@@ -972,18 +1105,18 @@ static void show_toast_banner(const char *text, uint32_t accent_rgb = 0x38BDF8, 
     g_toast_root = lv_obj_create(top);
     lv_obj_set_size(g_toast_root, 440, LV_SIZE_CONTENT);
     lv_obj_align(g_toast_root, LV_ALIGN_TOP_MID, 0, 14);
-    lv_obj_set_style_bg_color(g_toast_root, lv_color_hex(0x0F172A), 0);
-    lv_obj_set_style_bg_opa(g_toast_root, LV_OPA_90, 0);
+    lv_obj_set_style_bg_color(g_toast_root, lv_color_hex(0x131A24), 0);
+    lv_obj_set_style_bg_opa(g_toast_root, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(g_toast_root, lv_color_hex(accent_rgb), 0);
-    lv_obj_set_style_border_width(g_toast_root, 2, 0);
-    lv_obj_set_style_radius(g_toast_root, 14, 0);
+    lv_obj_set_style_border_width(g_toast_root, 1, 0);
+    lv_obj_set_style_radius(g_toast_root, 12, 0);
     lv_obj_set_style_pad_all(g_toast_root, 12, 0);
     lv_obj_clear_flag(g_toast_root, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *lbl = lv_label_create(g_toast_root);
     lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl, 412);
-    lv_obj_set_style_text_color(lbl, lv_color_hex(0xF8FAFC), 0);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(0xE6EDF3), 0);
     lv_obj_set_style_text_font(lbl, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(lbl, text);
@@ -1111,7 +1244,7 @@ static esp_err_t download_url_to_psram(
     bool allow_redirects,
     uint8_t **out_buf,
     size_t *out_len,
-    int *out_status_code) {
+    int *out_status_code, const char *tls_host = nullptr) {
     if (url == nullptr || out_buf == nullptr || out_len == nullptr) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -1132,6 +1265,7 @@ static esp_err_t download_url_to_psram(
     cfg.event_handler = http_download_event_cb;
     cfg.user_data = &st;
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    cfg.common_name = tls_host;
     cfg.buffer_size = 2048;
     cfg.buffer_size_tx = 1024;
     cfg.disable_auto_redirect = !allow_redirects;
@@ -1142,6 +1276,7 @@ static esp_err_t download_url_to_psram(
         return ESP_FAIL;
     }
 
+    if (tls_host) esp_http_client_set_header(client, "Host", tls_host);
     esp_err_t err = esp_http_client_perform(client);
     int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
@@ -1228,6 +1363,12 @@ cJSON *action_display_draw_image_bytes(
 
     Backlight::turn_screen_on(BACKLIGHT_WAKE_PROGRAMMATIC);
     lv_port_sem_take();
+    if (g_pair_approval_active.load()) {
+        lv_port_sem_give();
+        free(workbuf);
+        cJSON_Delete(res);
+        return busy_payload();
+    }
 
     if (row_offset <= 0) {
         memset(g_canvas_rgb565, 0, (size_t)LCD_WIDTH * (size_t)LCD_HEIGHT * sizeof(uint16_t));
@@ -1325,7 +1466,36 @@ cJSON *action_display_draw_image_bytes(
 
 static bool is_url_in_local_subnet(const char *url, bool *out_resolved_non_public = nullptr);
 
-cJSON *action_display_draw_image(const cJSON *params) {
+static bool cloud_image_target(const char *url, char *pinned, size_t cap, char *host, size_t host_cap) {
+    if (!url || strncmp(url, "https://", 8) || strlen(url) > 512) return false;
+    const char *authority = url + 8;
+    size_t n = strcspn(authority, "/?#");
+    if (!n || n >= host_cap) return false;
+    memcpy(host, authority, n); host[n] = '\0';
+    // Reject userinfo, IP-v6 literals and custom ports; resolve only IPv4 and pin it.
+    if (strpbrk(host, "@:[]") || strchr(host, 92) || strpbrk(url, "\r\n\t ")) return false;
+    addrinfo hints = {}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
+    addrinfo *addresses = nullptr;
+    if (getaddrinfo(host, nullptr, &hints, &addresses) || !addresses) return false;
+    esp_netif_ip_info_t local = {};
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (sta) esp_netif_get_ip_info(sta, &local);
+    bool safe = true;
+    for (addrinfo *a = addresses; a; a = a->ai_next) {
+        uint32_t be = ((sockaddr_in *)a->ai_addr)->sin_addr.s_addr, ip = ntohl(be);
+        if ((ip >> 24) == 0 || (ip >> 24) == 10 || (ip >> 24) == 127 ||
+            (ip & 0xfff00000U) == 0xac100000U || (ip & 0xffff0000U) == 0xc0a80000U ||
+            (ip & 0xffff0000U) == 0xa9fe0000U || (ip & 0xffc00000U) == 0x64400000U || ip >= 0xe0000000U ||
+            (local.netmask.addr && (be & local.netmask.addr) == (local.ip.addr & local.netmask.addr))) safe = false;
+    }
+    char ip[INET_ADDRSTRLEN] = {};
+    inet_ntop(AF_INET, &((sockaddr_in *)addresses->ai_addr)->sin_addr, ip, sizeof(ip));
+    if (safe) snprintf(pinned, cap, "https://%s%s%s", ip, authority[n] == '/' ? "" : "/", authority + n);
+    freeaddrinfo(addresses);
+    return safe;
+}
+
+static cJSON *action_display_draw_image_impl(const cJSON *params, bool cloud) {
     if (!cJSON_IsObject(params)) {
         cJSON *err = cJSON_CreateObject();
         cJSON_AddBoolToObject(err, "ok", false);
@@ -1356,8 +1526,15 @@ cJSON *action_display_draw_image(const cJSON *params) {
     const cJSON *j_url = cJSON_GetObjectItemCaseSensitive(params, "url");
     if (!cJSON_IsString(j_url)) j_url = cJSON_GetObjectItemCaseSensitive(params, "image_url");
     if (cJSON_IsString(j_url) && j_url->valuestring != nullptr && j_url->valuestring[0] != '\0') {
+        char pinned[560] = {}, tls_host[128] = {};
+        if (cloud && !cloud_image_target(j_url->valuestring, pinned, sizeof(pinned), tls_host, sizeof(tls_host))) {
+            cJSON *err = cJSON_CreateObject();
+            cJSON_AddBoolToObject(err, "ok", false);
+            cJSON_AddStringToObject(err, "error", "cloud_image_url_forbidden");
+            return err;
+        }
         bool resolved_non_public = false;
-        bool in_local_subnet = is_url_in_local_subnet(j_url->valuestring, &resolved_non_public);
+        bool in_local_subnet = !cloud && is_url_in_local_subnet(j_url->valuestring, &resolved_non_public);
         if (resolved_non_public && !in_local_subnet) {
             cJSON *err = cJSON_CreateObject();
             cJSON_AddBoolToObject(err, "ok", false);
@@ -1367,9 +1544,9 @@ cJSON *action_display_draw_image(const cJSON *params) {
         uint8_t *jpeg_buf = nullptr;
         size_t jpeg_len = 0;
         int status_code = 0;
-        bool allow_redirects = !resolved_non_public;
+        bool allow_redirects = !cloud && !resolved_non_public;
         esp_err_t dl_err = download_url_to_psram(
-            j_url->valuestring, MAX_HTTP_IMAGE_BYTES, allow_redirects, &jpeg_buf, &jpeg_len, &status_code);
+            cloud ? pinned : j_url->valuestring, MAX_HTTP_IMAGE_BYTES, allow_redirects, &jpeg_buf, &jpeg_len, &status_code, cloud ? tls_host : nullptr);
         if (dl_err != ESP_OK || jpeg_buf == nullptr) {
             cJSON *err = cJSON_CreateObject();
             cJSON_AddBoolToObject(err, "ok", false);
@@ -1435,6 +1612,10 @@ cJSON *action_display_draw_image(const cJSON *params) {
     return err;
 }
 
+cJSON *action_display_draw_image(const cJSON *params) {
+    return action_display_draw_image_impl(params, false);
+}
+
 cJSON *action_display_show_card(const cJSON *params) {
     cJSON *res = cJSON_CreateObject();
 #ifdef CONFIG_SCREENLESS
@@ -1452,8 +1633,11 @@ cJSON *action_display_show_card(const cJSON *params) {
     const char *title = "AI Assistant";
     const char *subtitle = "";
     const char *body = "";
-    const char *footer = "Tap anywhere to dismiss";
-    uint32_t accent = 0x38BDF8;
+    const char *footer = "";
+    const char *badge = "OPENCLAW";
+    uint32_t accent = 0x00D5FF;
+    uint32_t pill_bg = 0x0A2F3C;
+    uint32_t pill_border = 0x0B6F86;
     int ttl_s = 30;
     uint32_t beep_ms = 0;
     uint32_t beep_count = 1;
@@ -1468,14 +1652,37 @@ cJSON *action_display_show_card(const cJSON *params) {
     if (cJSON_IsString(j_body) && j_body->valuestring) body = j_body->valuestring;
     const cJSON *j_foot = cJSON_GetObjectItemCaseSensitive(params, "footer");
     if (cJSON_IsString(j_foot) && j_foot->valuestring) footer = j_foot->valuestring;
+    const cJSON *j_badge = cJSON_GetObjectItemCaseSensitive(params, "badge");
+    if (cJSON_IsString(j_badge) && j_badge->valuestring && j_badge->valuestring[0] != '\0') {
+        badge = j_badge->valuestring;
+    }
 
     const cJSON *j_lvl = cJSON_GetObjectItemCaseSensitive(params, "level");
     if (cJSON_IsString(j_lvl) && j_lvl->valuestring) {
-        accent = accent_from_level(j_lvl->valuestring, accent);
+        const char *lv_s = j_lvl->valuestring;
+        if (strcasecmp(lv_s, "warn") == 0 || strcasecmp(lv_s, "warning") == 0) {
+            accent = 0xFFB74D;
+            pill_bg = 0x3A2F22;
+            pill_border = 0x7A5A30;
+        } else if (strcasecmp(lv_s, "err") == 0 || strcasecmp(lv_s, "error") == 0 ||
+                   strcasecmp(lv_s, "critical") == 0 || strcasecmp(lv_s, "danger") == 0) {
+            accent = 0xFF5252;
+            pill_bg = 0x3A1F25;
+            pill_border = 0x7A3038;
+        } else if (strcasecmp(lv_s, "ok") == 0 || strcasecmp(lv_s, "success") == 0) {
+            accent = 0x00F5A0;
+            pill_bg = 0x0D3A31;
+            pill_border = 0x0B7A58;
+        } else {
+            accent = accent_from_level(lv_s, accent);
+        }
     }
     const cJSON *j_acc = cJSON_GetObjectItemCaseSensitive(params, "accent");
     if (!cJSON_IsString(j_acc)) j_acc = cJSON_GetObjectItemCaseSensitive(params, "accent_color");
-    if (cJSON_IsString(j_acc) && j_acc->valuestring) accent = parse_hex_color(j_acc->valuestring, accent);
+    if (cJSON_IsString(j_acc) && j_acc->valuestring) {
+        accent = parse_hex_color(j_acc->valuestring, accent);
+        pill_border = accent;
+    }
 
     const cJSON *j_ttl = cJSON_GetObjectItemCaseSensitive(params, "ttl_s");
     if (!cJSON_IsNumber(j_ttl)) j_ttl = cJSON_GetObjectItemCaseSensitive(params, "duration_sec");
@@ -1506,6 +1713,11 @@ cJSON *action_display_show_card(const cJSON *params) {
 
     Backlight::turn_screen_on(BACKLIGHT_WAKE_PROGRAMMATIC);
     lv_port_sem_take();
+    if (g_pair_approval_active.load()) {
+        lv_port_sem_give();
+        cJSON_Delete(res);
+        return busy_payload();
+    }
 
     DetachedAskWaiter detached_waiter = {nullptr, nullptr, nullptr};
     TouchAskState cancelled_snap = {};
@@ -1514,70 +1726,125 @@ cJSON *action_display_show_card(const cJSON *params) {
 
     lv_obj_t *top = lv_layer_top();
     g_overlay_root = lv_obj_create(top);
+    lv_obj_remove_style_all(g_overlay_root);
     lv_obj_set_size(g_overlay_root, LCD_WIDTH, LCD_HEIGHT);
     lv_obj_center(g_overlay_root);
-    lv_obj_set_style_bg_color(g_overlay_root, lv_color_hex(0x0B1120), 0);
-    lv_obj_set_style_bg_opa(g_overlay_root, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(g_overlay_root, 0, 0);
-    lv_obj_set_style_radius(g_overlay_root, 0, 0);
-    lv_obj_set_style_pad_all(g_overlay_root, 20, 0);
+    lv_obj_set_style_bg_color(g_overlay_root, lv_color_hex(0x05080E), 0);
+    lv_obj_set_style_bg_opa(g_overlay_root, LV_OPA_80, 0);
     lv_obj_clear_flag(g_overlay_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(g_overlay_root, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(g_overlay_root, overlay_dismiss_btn_cb, LV_EVENT_CLICKED, nullptr);
 
-    // Top accent bar
-    lv_obj_t *accent_bar = lv_obj_create(g_overlay_root);
-    lv_obj_set_size(accent_bar, 440, 6);
+    // Modal card (432x304 centered over live screen)
+    lv_obj_t *card = lv_obj_create(g_overlay_root);
+    lv_obj_remove_style_all(card);
+    lv_obj_set_size(card, 432, 304);
+    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 92);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x131A24), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(pill_border), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_radius(card, 16, 0);
+    lv_obj_set_style_clip_corner(card, true, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_EVENT_BUBBLE);
+
+    // 3px top accent bar
+    lv_obj_t *accent_bar = lv_obj_create(card);
+    lv_obj_remove_style_all(accent_bar);
+    lv_obj_set_size(accent_bar, 432, 3);
     lv_obj_align(accent_bar, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_bg_color(accent_bar, lv_color_hex(accent), 0);
     lv_obj_set_style_bg_opa(accent_bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(accent_bar, 0, 0);
-    lv_obj_set_style_radius(accent_bar, 3, 0);
     lv_obj_clear_flag(accent_bar, LV_OBJ_FLAG_CLICKABLE);
 
-    // Card inner container
-    lv_obj_t *card = lv_obj_create(g_overlay_root);
-    lv_obj_set_size(card, 440, 396);
-    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 16);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x111827), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(0x1E293B), 0);
-    lv_obj_set_style_border_width(card, 2, 0);
-    lv_obj_set_style_radius(card, 18, 0);
-    lv_obj_set_style_pad_all(card, 22, 0);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(card, 12, 0);
-    lv_obj_add_flag(card, LV_OBJ_FLAG_EVENT_BUBBLE);
+    // Pill badge (OPENCLAW)
+    lv_obj_t *pill = lv_obj_create(card);
+    lv_obj_remove_style_all(pill);
+    lv_obj_set_size(pill, LV_SIZE_CONTENT, 22);
+    lv_obj_align(pill, LV_ALIGN_TOP_LEFT, 22, 22);
+    lv_obj_set_style_bg_color(pill, lv_color_hex(pill_bg), 0);
+    lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(pill, lv_color_hex(pill_border), 0);
+    lv_obj_set_style_border_width(pill, 1, 0);
+    lv_obj_set_style_radius(pill, 11, 0);
+    lv_obj_set_style_pad_left(pill, 10, 0);
+    lv_obj_set_style_pad_right(pill, 10, 0);
+    lv_obj_clear_flag(pill, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *lbl_badge = lv_label_create(pill);
+    lv_label_set_text(lbl_badge, badge);
+    lv_obj_set_style_text_font(lbl_badge, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(lbl_badge, lv_color_hex(accent), 0);
+    lv_obj_set_style_text_letter_space(lbl_badge, 1, 0);
+    lv_obj_center(lbl_badge);
 
     lv_obj_t *lbl_title = lv_label_create(card);
-    lv_label_set_long_mode(lbl_title, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl_title, 392);
-    lv_obj_set_style_text_color(lbl_title, lv_color_hex(0xF8FAFC), 0);
-    lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_28, 0);
+    lv_label_set_long_mode(lbl_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(lbl_title, 388);
+    lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 22, 56);
+    lv_obj_set_style_text_color(lbl_title, lv_color_hex(0xE6EDF3), 0);
+    lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_24, 0);
     lv_label_set_text(lbl_title, title);
 
+    int div_y = 96;
     if (subtitle[0] != '\0') {
         lv_obj_t *lbl_sub = lv_label_create(card);
-        lv_label_set_long_mode(lbl_sub, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(lbl_sub, 392);
-        lv_obj_set_style_text_color(lbl_sub, lv_color_hex(accent), 0);
-        lv_obj_set_style_text_font(lbl_sub, &lv_font_montserrat_16, 0);
+        lv_label_set_long_mode(lbl_sub, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(lbl_sub, 388);
+        lv_obj_align(lbl_sub, LV_ALIGN_TOP_LEFT, 22, 90);
+        lv_obj_set_style_text_color(lbl_sub, lv_color_hex(0x8C9CB2), 0);
+        lv_obj_set_style_text_font(lbl_sub, &lv_font_montserrat_14, 0);
         lv_label_set_text(lbl_sub, subtitle);
+        div_y = 116;
     }
+
+    lv_obj_t *divider = lv_obj_create(card);
+    lv_obj_remove_style_all(divider);
+    lv_obj_set_size(divider, 388, 1);
+    lv_obj_align(divider, LV_ALIGN_TOP_LEFT, 22, div_y);
+    lv_obj_set_style_bg_color(divider, lv_color_hex(0x1C2733), 0);
+    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(divider, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t *lbl_body = lv_label_create(card);
     lv_label_set_long_mode(lbl_body, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl_body, 392);
-    lv_obj_set_style_text_color(lbl_body, lv_color_hex(0xE2E8F0), 0);
-    lv_obj_set_style_text_font(lbl_body, &lv_font_montserrat_20, 0);
+    lv_obj_set_width(lbl_body, 388);
+    lv_obj_align(lbl_body, LV_ALIGN_TOP_LEFT, 22, div_y + 14);
+    lv_obj_set_style_text_color(lbl_body, lv_color_hex(0xE6EDF3), 0);
+    lv_obj_set_style_text_font(lbl_body, &lv_font_montserrat_18, 0);
+    lv_obj_set_style_text_line_space(lbl_body, 4, 0);
+    lv_label_set_recolor(lbl_body, true);
     lv_label_set_text(lbl_body, body);
 
-    lv_obj_t *lbl_foot = lv_label_create(g_overlay_root);
-    lv_obj_align(lbl_foot, LV_ALIGN_BOTTOM_MID, 0, -4);
-    lv_obj_set_style_text_color(lbl_foot, lv_color_hex(0x64748B), 0);
-    lv_obj_set_style_text_font(lbl_foot, &lv_font_montserrat_14, 0);
-    lv_label_set_text(lbl_foot, footer);
-    lv_obj_clear_flag(lbl_foot, LV_OBJ_FLAG_CLICKABLE);
+    if (footer[0] != '\0') {
+        lv_obj_t *lbl_foot = lv_label_create(card);
+        lv_label_set_long_mode(lbl_foot, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(lbl_foot, 250);
+        lv_obj_align(lbl_foot, LV_ALIGN_BOTTOM_LEFT, 22, -32);
+        lv_obj_set_style_text_color(lbl_foot, lv_color_hex(0x5B6B80), 0);
+        lv_obj_set_style_text_font(lbl_foot, &lv_font_montserrat_12, 0);
+        lv_label_set_text(lbl_foot, footer);
+        lv_obj_clear_flag(lbl_foot, LV_OBJ_FLAG_CLICKABLE);
+    }
+
+    // Solid cyan primary Dismiss button with dark text
+    lv_obj_t *btn_dismiss = lv_btn_create(card);
+    lv_obj_remove_style_all(btn_dismiss);
+    lv_obj_set_size(btn_dismiss, 118, 44);
+    lv_obj_align(btn_dismiss, LV_ALIGN_BOTTOM_RIGHT, -20, -22);
+    lv_obj_set_style_bg_color(btn_dismiss, lv_color_hex(0x00D5FF), 0);
+    lv_obj_set_style_bg_color(btn_dismiss, lv_color_hex(0x0B6F86), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(btn_dismiss, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(btn_dismiss, 10, 0);
+    lv_obj_add_event_cb(btn_dismiss, overlay_dismiss_btn_cb, LV_EVENT_CLICKED, nullptr);
+
+    lv_obj_t *lbl_dismiss = lv_label_create(btn_dismiss);
+    lv_label_set_text(lbl_dismiss, "Dismiss");
+    lv_obj_set_style_text_font(lbl_dismiss, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(lbl_dismiss, lv_color_hex(0x0B0F19), 0);
+    lv_obj_center(lbl_dismiss);
 
     lock_state();
     g_status.overlay_active = true;
@@ -1715,6 +1982,13 @@ cJSON *action_display_ask_touch_async(
         opt_count = 2;
     }
 
+    char sess_key[128] = {};
+    const cJSON *j_sess = cJSON_GetObjectItemCaseSensitive(params, "session_key");
+    if (!cJSON_IsString(j_sess)) j_sess = cJSON_GetObjectItemCaseSensitive(params, "sessionKey");
+    if (cJSON_IsString(j_sess) && j_sess->valuestring && j_sess->valuestring[0] != '\0') {
+        snprintf(sess_key, sizeof(sess_key), "%s", j_sess->valuestring);
+    }
+
     char req_id[48] = {};
     const cJSON *j_req = cJSON_GetObjectItemCaseSensitive(params, "request_id");
     if (!cJSON_IsString(j_req)) j_req = cJSON_GetObjectItemCaseSensitive(params, "prompt_id");
@@ -1726,6 +2000,11 @@ cJSON *action_display_ask_touch_async(
 
     Backlight::turn_screen_on(BACKLIGHT_WAKE_PROGRAMMATIC);
     lv_port_sem_take();
+    if (g_pair_approval_active.load() && complete_cb != pair_approval_complete) {
+        lv_port_sem_give();
+        cJSON_Delete(res);
+        return busy_payload();
+    }
 
     // Cancel any existing overlay/pending prompt first and capture its waiter cleanly
     DetachedAskWaiter superseded_waiter = {nullptr, nullptr, nullptr};
@@ -1743,6 +2022,7 @@ cJSON *action_display_ask_touch_async(
     snprintf(g_ask_state.request_id, sizeof(g_ask_state.request_id), "%s", req_id);
     snprintf(g_ask_state.title, sizeof(g_ask_state.title), "%s", title);
     snprintf(g_ask_state.message, sizeof(g_ask_state.message), "%s", message);
+    snprintf(g_ask_state.session_key, sizeof(g_ask_state.session_key), "%s", sess_key);
     g_ask_state.option_count = opt_count;
     for (int i = 0; i < opt_count; ++i) {
         snprintf(g_ask_state.options[i], sizeof(g_ask_state.options[i]), "%s", opts[i]);
@@ -1774,7 +2054,7 @@ cJSON *action_display_ask_touch_async(
     g_overlay_root = lv_obj_create(top);
     lv_obj_set_size(g_overlay_root, LCD_WIDTH, LCD_HEIGHT);
     lv_obj_center(g_overlay_root);
-    lv_obj_set_style_bg_color(g_overlay_root, lv_color_hex(0x0B1120), 0);
+    lv_obj_set_style_bg_color(g_overlay_root, lv_color_hex(0x0B0F19), 0);
     lv_obj_set_style_bg_opa(g_overlay_root, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(g_overlay_root, 0, 0);
     lv_obj_set_style_radius(g_overlay_root, 0, 0);
@@ -1784,16 +2064,17 @@ cJSON *action_display_ask_touch_async(
     // Header badge
     lv_obj_t *lbl_badge = lv_label_create(g_overlay_root);
     lv_obj_align(lbl_badge, LV_ALIGN_TOP_LEFT, 4, 4);
-    lv_obj_set_style_text_color(lbl_badge, lv_color_hex(0x38BDF8), 0);
-    lv_obj_set_style_text_font(lbl_badge, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(lbl_badge, lv_color_hex(0x00D5FF), 0);
+    lv_obj_set_style_text_font(lbl_badge, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_letter_space(lbl_badge, 1, 0);
     lv_label_set_text(lbl_badge, "AI ACTION REQUIRED");
 
     // Title
     lv_obj_t *lbl_title = lv_label_create(g_overlay_root);
     lv_label_set_long_mode(lbl_title, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl_title, 432);
-    lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 4, 34);
-    lv_obj_set_style_text_color(lbl_title, lv_color_hex(0xF8FAFC), 0);
+    lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 4, 32);
+    lv_obj_set_style_text_color(lbl_title, lv_color_hex(0xE6EDF3), 0);
     lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_28, 0);
     lv_label_set_text(lbl_title, title);
 
@@ -1804,16 +2085,16 @@ cJSON *action_display_ask_touch_async(
     lv_obj_t *msg_box = lv_obj_create(g_overlay_root);
     lv_obj_set_size(msg_box, 440, body_h);
     lv_obj_align(msg_box, LV_ALIGN_TOP_MID, 0, 96);
-    lv_obj_set_style_bg_color(msg_box, lv_color_hex(0x111827), 0);
-    lv_obj_set_style_border_color(msg_box, lv_color_hex(0x1E293B), 0);
-    lv_obj_set_style_border_width(msg_box, 2, 0);
-    lv_obj_set_style_radius(msg_box, 16, 0);
+    lv_obj_set_style_bg_color(msg_box, lv_color_hex(0x131A24), 0);
+    lv_obj_set_style_border_color(msg_box, lv_color_hex(0x243540), 0);
+    lv_obj_set_style_border_width(msg_box, 1, 0);
+    lv_obj_set_style_radius(msg_box, 12, 0);
     lv_obj_set_style_pad_all(msg_box, 18, 0);
 
     lv_obj_t *lbl_msg = lv_label_create(msg_box);
     lv_label_set_long_mode(lbl_msg, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl_msg, 400);
-    lv_obj_set_style_text_color(lbl_msg, lv_color_hex(0xE2E8F0), 0);
+    lv_obj_set_style_text_color(lbl_msg, lv_color_hex(0xE6EDF3), 0);
     lv_obj_set_style_text_font(lbl_msg, &lv_font_montserrat_20, 0);
     lv_label_set_text(lbl_msg, message);
 
@@ -1826,7 +2107,9 @@ cJSON *action_display_ask_touch_async(
     lv_obj_set_style_pad_all(btn_row, 0, 0);
     lv_obj_clear_flag(btn_row, LV_OBJ_FLAG_SCROLLABLE);
 
-    static const uint32_t kBtnColors[4] = {0x0284C7, 0x334155, 0x059669, 0xD97706};
+    static const uint32_t kBtnColors[4] = {0x00D5FF, 0x16242F, 0x0D3A31, 0x3A2F22};
+    static const uint32_t kBtnTextColors[4] = {0x0B0F19, 0xE6EDF3, 0x00F5A0, 0xFFB74D};
+    static const uint32_t kBtnBorders[4] = {0x00D5FF, 0x243540, 0x0B7A58, 0x7A5A30};
     if (opt_count == 4) {
         lv_obj_set_flex_flow(btn_row, LV_FLEX_FLOW_ROW_WRAP);
         lv_obj_set_flex_align(btn_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_SPACE_BETWEEN);
@@ -1836,7 +2119,9 @@ cJSON *action_display_ask_touch_async(
             lv_obj_t *btn = lv_btn_create(btn_row);
             lv_obj_set_size(btn, 214, 62);
             lv_obj_set_style_bg_color(btn, lv_color_hex(kBtnColors[i]), 0);
-            lv_obj_set_style_radius(btn, 14, 0);
+            lv_obj_set_style_border_color(btn, lv_color_hex(kBtnBorders[i]), 0);
+            lv_obj_set_style_border_width(btn, 1, 0);
+            lv_obj_set_style_radius(btn, 12, 0);
             lv_obj_add_event_cb(btn, ask_option_btn_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
             lv_obj_t *bl = lv_label_create(btn);
@@ -1844,7 +2129,7 @@ cJSON *action_display_ask_touch_async(
             lv_obj_set_width(bl, 196);
             lv_obj_set_style_text_align(bl, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_style_text_font(bl, &lv_font_montserrat_18, 0);
-            lv_obj_set_style_text_color(bl, lv_color_hex(0xFFFFFF), 0);
+            lv_obj_set_style_text_color(bl, lv_color_hex(kBtnTextColors[i]), 0);
             lv_label_set_text(bl, opts[i]);
             lv_obj_center(bl);
         }
@@ -1857,7 +2142,9 @@ cJSON *action_display_ask_touch_async(
             lv_obj_t *btn = lv_btn_create(btn_row);
             lv_obj_set_size(btn, btn_w, 84);
             lv_obj_set_style_bg_color(btn, lv_color_hex(kBtnColors[i % 4]), 0);
-            lv_obj_set_style_radius(btn, 16, 0);
+            lv_obj_set_style_border_color(btn, lv_color_hex(kBtnBorders[i % 4]), 0);
+            lv_obj_set_style_border_width(btn, 1, 0);
+            lv_obj_set_style_radius(btn, 12, 0);
             lv_obj_add_event_cb(btn, ask_option_btn_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
             lv_obj_t *bl = lv_label_create(btn);
@@ -1865,7 +2152,7 @@ cJSON *action_display_ask_touch_async(
             lv_obj_set_width(bl, btn_w - 16);
             lv_obj_set_style_text_align(bl, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_style_text_font(bl, &lv_font_montserrat_20, 0);
-            lv_obj_set_style_text_color(bl, lv_color_hex(0xFFFFFF), 0);
+            lv_obj_set_style_text_color(bl, lv_color_hex(kBtnTextColors[i % 4]), 0);
             lv_label_set_text(bl, opts[i]);
             lv_obj_center(bl);
         }
@@ -1917,6 +2204,11 @@ cJSON *action_display_clear() {
     cJSON *res = cJSON_CreateObject();
 #ifndef CONFIG_SCREENLESS
     lv_port_sem_take();
+    if (g_pair_approval_active.load()) {
+        lv_port_sem_give();
+        cJSON_Delete(res);
+        return busy_payload();
+    }
     DetachedAskWaiter w = {nullptr, nullptr, nullptr};
     TouchAskState snap = {};
     bool was_cancelled = false;
@@ -2578,9 +2870,10 @@ static cJSON *dispatch_ai_command(const char *cmd_name, const cJSON *params) {
     return nullptr;
 }
 
-static esp_err_t openclaw_cmd_handler(
+static esp_err_t openclaw_cmd_handler_v2(
     esp_openclaw_node_handle_t node,
     void *context,
+    const esp_openclaw_node_command_invocation_t *invocation,
     const char *params_json,
     size_t params_len,
     char **out_payload_json,
@@ -2595,6 +2888,15 @@ static esp_err_t openclaw_cmd_handler(
     }
     if (params == nullptr) {
         params = cJSON_CreateObject();
+    }
+
+    // Inherit invocation sessionKey for display.ask_touch if caller did not pass session_key
+    if (cmd_name != nullptr && strcmp(cmd_name, "display.ask_touch") == 0 &&
+        invocation != nullptr && invocation->session_key != nullptr &&
+        invocation->session_key[0] != '\0' &&
+        !cJSON_GetObjectItemCaseSensitive(params, "session_key") &&
+        !cJSON_GetObjectItemCaseSensitive(params, "sessionKey")) {
+        cJSON_AddStringToObject(params, "session_key", invocation->session_key);
     }
 
     cJSON *res = dispatch_ai_command(cmd_name, params);
@@ -2622,13 +2924,38 @@ static esp_err_t openclaw_cmd_handler(
     return ESP_OK;
 }
 
-static void openclaw_noop_gateway_res_cb(
+static void openclaw_agent_request_res_cb(
     esp_openclaw_node_handle_t node,
     const esp_openclaw_node_gateway_result_t *result,
     void *user_ctx) {
     (void)node;
-    (void)result;
     (void)user_ctx;
+    if (result == nullptr) return;
+    if (!result->ok) {
+        ESP_LOGW(TAG, "OpenClaw node.event(agent.request) RPC failed: code=%s msg=%s",
+                 result->error_code ? result->error_code : "?",
+                 result->error_message ? result->error_message : "?");
+        return;
+    }
+    if (result->payload_json == nullptr || result->payload_json[0] == '\0') {
+        ESP_LOGI(TAG, "OpenClaw node.event(agent.request) ACK ok (empty payload)");
+        return;
+    }
+    cJSON *ack = cJSON_Parse(result->payload_json);
+    if (ack == nullptr) {
+        ESP_LOGW(TAG, "OpenClaw node.event(agent.request) ACK unparseable: %s", result->payload_json);
+        return;
+    }
+    const cJSON *j_handled = cJSON_GetObjectItemCaseSensitive(ack, "handled");
+    const cJSON *j_reason = cJSON_GetObjectItemCaseSensitive(ack, "reason");
+    bool handled = cJSON_IsTrue(j_handled);
+    const char *reason = (cJSON_IsString(j_reason) && j_reason->valuestring) ? j_reason->valuestring : "none";
+    if (handled) {
+        ESP_LOGI(TAG, "OpenClaw agent.request ACK: handled=true reason=%s", reason);
+    } else {
+        ESP_LOGW(TAG, "OpenClaw agent.request ACK: handled=false reason=%s", reason);
+    }
+    cJSON_Delete(ack);
 }
 
 static void enqueue_outbound_ai_event(const char *event_name, cJSON *payload_obj) {
@@ -2648,7 +2975,11 @@ static void notify_touch_answer_async(const TouchAskState &snap) {
     cJSON_AddStringToObject(ev, "request_id", snap.request_id);
     cJSON_AddStringToObject(ev, "status", snap.status);
     cJSON_AddStringToObject(ev, "title", snap.title);
+    cJSON_AddStringToObject(ev, "prompt", snap.message);
     cJSON_AddStringToObject(ev, "selected", snap.selected);
+    if (snap.session_key[0] != '\0') {
+        cJSON_AddStringToObject(ev, "session_key", snap.session_key);
+    }
     cJSON_AddNumberToObject(ev, "answered_at", (double)snap.answered_at);
     enqueue_outbound_ai_event("touch.answer", ev);
     cJSON_Delete(ev);
@@ -2661,6 +2992,10 @@ static void openclaw_event_cb(
     void *user_ctx) {
     (void)user_ctx;
     const char *dev_id = esp_openclaw_node_get_device_id(node);
+    char *active_uri = (event == ESP_OPENCLAW_NODE_EVENT_CONNECTED)
+        ? esp_openclaw_node_dup_gateway_uri(node)
+        : nullptr;
+    bool cfg_changed = false;
 
     lock_state();
     if (dev_id != nullptr) {
@@ -2670,6 +3005,18 @@ static void openclaw_event_cb(
         g_status.openclaw_connected = true;
         g_status.openclaw_connecting = false;
         snprintf(g_status.openclaw_state, sizeof(g_status.openclaw_state), "connected");
+        g_oc_force_explicit_auth.store(false, std::memory_order_relaxed);
+        // Clear single-use setup code once paired and persist active gateway URI so
+        // future reconnects/reboots use the saved Ed25519 deviceToken session.
+        if (g_cfg.openclaw_setup_code[0] != '\0') {
+            g_cfg.openclaw_setup_code[0] = '\0';
+            cfg_changed = true;
+        }
+        if (active_uri != nullptr && active_uri[0] != '\0' &&
+            strcmp(g_cfg.openclaw_gw_uri, active_uri) != 0) {
+            snprintf(g_cfg.openclaw_gw_uri, sizeof(g_cfg.openclaw_gw_uri), "%s", active_uri);
+            cfg_changed = true;
+        }
     } else if (event == ESP_OPENCLAW_NODE_EVENT_CONNECT_FAILED) {
         g_status.openclaw_connected = false;
         g_status.openclaw_connecting = false;
@@ -2680,12 +3027,26 @@ static void openclaw_event_cb(
         } else {
             snprintf(g_status.openclaw_state, sizeof(g_status.openclaw_state), "connect_failed");
         }
+        if (fe && fe->reason == ESP_OPENCLAW_NODE_CONNECT_FAILURE_AUTH_REJECTED &&
+            g_cfg.openclaw_gw_token[0] != '\0' && g_cfg.openclaw_gw_uri[0] != '\0') {
+            // Allow next retry to fall back to explicit gateway token if saved deviceToken was revoked.
+            g_oc_force_explicit_auth.store(true, std::memory_order_relaxed);
+        }
     } else if (event == ESP_OPENCLAW_NODE_EVENT_DISCONNECTED) {
         g_status.openclaw_connected = false;
         g_status.openclaw_connecting = false;
         snprintf(g_status.openclaw_state, sizeof(g_status.openclaw_state), "disconnected");
     }
     unlock_state();
+
+    if (active_uri != nullptr) {
+        free(active_uri);
+    }
+    if (cfg_changed) {
+        g_nvs_save_pending.store(true, std::memory_order_relaxed);
+        wake_supervisor();
+    }
+    enqueue_ui_visibility_sync();
 
     if (event == ESP_OPENCLAW_NODE_EVENT_CONNECTED) {
         ESP_LOGI(TAG, "OpenClaw Node connected (device_id=%s)", dev_id ? dev_id : "?");
@@ -2706,13 +3067,17 @@ static void rebuild_openclaw_node_if_needed() {
         esp_openclaw_node_destroy(old_node);
     }
 
+    lock_state();
+    g_status.openclaw_connected = false;
+    g_status.openclaw_connecting = false;
+    unlock_state();
+
     if (!cfg.openclaw_enabled || ota) {
         lock_state();
-        g_status.openclaw_connected = false;
-        g_status.openclaw_connecting = false;
         snprintf(g_status.openclaw_state, sizeof(g_status.openclaw_state),
                  ota ? "paused_ota" : "disabled");
         unlock_state();
+        enqueue_ui_visibility_sync();
         return;
     }
 
@@ -2726,6 +3091,7 @@ static void rebuild_openclaw_node_if_needed() {
     oc_cfg.role = "node";
     oc_cfg.model_identifier = "wg1200";
     oc_cfg.use_cert_bundle = true;
+    oc_cfg.compact_gateway_responses = true;
     oc_cfg.event_cb = openclaw_event_cb;
 
     esp_openclaw_node_handle_t new_node = nullptr;
@@ -2758,16 +3124,18 @@ static void rebuild_openclaw_node_if_needed() {
         "lan.camera_snapshot",
     };
     for (size_t i = 0; i < sizeof(kCmdNames) / sizeof(kCmdNames[0]); ++i) {
-        esp_openclaw_node_command_t c = {
+        esp_openclaw_node_command_v2_t c = {
             .name = kCmdNames[i],
-            .handler = openclaw_cmd_handler,
+            .handler = openclaw_cmd_handler_v2,
             .context = const_cast<char *>(kCmdNames[i]),
         };
-        esp_openclaw_node_register_command(new_node, &c);
+        esp_openclaw_node_register_command_v2(new_node, &c);
     }
 
     const char *dev_id = esp_openclaw_node_get_device_id(new_node);
     lock_state();
+    g_status.openclaw_connected = false;
+    g_status.openclaw_connecting = false;
     if (dev_id != nullptr) {
         snprintf(g_status.openclaw_device_id, sizeof(g_status.openclaw_device_id), "%s", dev_id);
     }
@@ -2799,6 +3167,8 @@ static void send_cloud_hello_locked() {
     if (g_cloud_ws == nullptr || !esp_websocket_client_is_connected(g_cloud_ws)) {
         return;
     }
+    Config cfg = get_config();
+    RuntimeStatus st = get_runtime_status();
     cJSON *hello = cJSON_CreateObject();
     cJSON_AddStringToObject(hello, "type", "bridge.hello");
     cJSON_AddStringToObject(hello, "device_id", MdnsDiscovery::get_stable_gateway_id());
@@ -2807,6 +3177,20 @@ static void send_cloud_hello_locked() {
                             Settings::get_device_name() ? Settings::get_device_name() : "WeatherXM WG1200");
     cJSON_AddStringToObject(hello, "model", "WG1200");
     cJSON_AddStringToObject(hello, "firmware", APP_VERSION);
+    cJSON_AddNumberToObject(hello, "proto", 2); cJSON_AddBoolToObject(hello, "paired", cfg.cloud_paired);
+    if (st.cloud_pair_code[0] != '\0' && st.cloud_pair_expires_at > (uint32_t)time(NULL)) {
+        cJSON_AddStringToObject(hello, "pair_code", st.cloud_pair_code);
+    }
+    static const char *kCloudCommands[] = {
+        "system.info", "weather.read", "weather.history", "buzzer.play",
+        "display.draw_image", "display.show_card", "display.ask_touch",
+        "display.ask_status", "display.clear", "lan.discover",
+        "lan.fetch", "lan.camera_snapshot",
+    };
+    cJSON *cmds = cJSON_CreateStringArray(kCloudCommands, sizeof(kCloudCommands) / sizeof(kCloudCommands[0]));
+    if (cmds != nullptr) {
+        cJSON_AddItemToObject(hello, "commands", cmds);
+    }
     char *s = cJSON_PrintUnformatted(hello);
     cJSON_Delete(hello);
     if (s != nullptr) {
@@ -2829,7 +3213,9 @@ static void cloud_ws_event_handler(
         g_cloud_rx_in_text = false;
         lock_state();
         g_status.cloud_bridge_connected = true;
+        g_cloud_disconnected.store(false);
         unlock_state();
+        enqueue_ui_visibility_sync();
         ESP_LOGI(TAG, "Cloud AI Bridge WebSocket connected");
 
         WorkItem hello_item = {};
@@ -2843,6 +3229,9 @@ static void cloud_ws_event_handler(
         lock_state();
         g_status.cloud_bridge_connected = false;
         unlock_state();
+        g_cloud_disconnected.store(true);
+        wake_supervisor();
+        enqueue_ui_visibility_sync();
     } else if (event_id == WEBSOCKET_EVENT_DATA && data != nullptr) {
         // Ignore RFC 6455 control frames (close 0x08, ping 0x09, pong 0x0A) and binary frames (0x02)
         if ((data->op_code & 0x08) != 0 || data->op_code == 0x02) {
@@ -2859,9 +3248,12 @@ static void cloud_ws_event_handler(
             return;
         }
 
+        // Refuse an oversized message from the declared frame length, before buffering any
+        // of it, as well as when fragments add up past the cap.
         if (data->data_len < 0 ||
+            (data->payload_len > 0 && (size_t)data->payload_len > MAX_CLOUD_WS_MSG_BYTES) ||
             g_cloud_rx_len + (size_t)data->data_len > MAX_CLOUD_WS_MSG_BYTES) {
-            ESP_LOGW(TAG, "Cloud WS frame exceeded %u B limit, dropping",
+            ESP_LOGW(TAG, "Cloud WS message exceeded %u B limit, dropping",
                      (unsigned)MAX_CLOUD_WS_MSG_BYTES);
             reset_cloud_rx_buffer();
             return;
@@ -2903,31 +3295,176 @@ static void cloud_ws_event_handler(
                 WorkItem item = {};
                 item.kind = WorkKind::CLOUD_RX_MSG;
                 item.json_str = msg_copy;
-                enqueue_work_item(item);
+                // Classify without a cJSON tree: this runs on the 8 KB WebSocket task and a
+                // tree would be allocated node by node in internal RAM. The worker does the
+                // full parse.
+                const CloudMsgSniff::Result sniffed = CloudMsgSniff::sniff(msg_copy);
+                if (!sniffed.ok) {
+                    ESP_LOGW(TAG, "Cloud WS message is not a JSON object the bridge accepts, dropping");
+                    free(msg_copy);
+                    return;
+                }
+                bool rpc = CloudMsgSniff::is_rpc(sniffed);
+                bool reserved = rpc && !g_cloud_rpc_busy.exchange(true);
+                bool accepted = (!rpc || reserved) && g_worker_queue && xQueueSend(g_worker_queue, &item, 0) == pdTRUE;
+                if (!accepted) {
+                    if (reserved) g_cloud_rpc_busy.store(false);
+                    if (rpc) {
+                        // sniffed.id is the raw JSON string body, so it is echoed as is.
+                        char wire[256];
+                        int n = snprintf(wire, sizeof(wire),
+                                         "{\"type\":\"bridge.res\",\"id\":\"%s\",\"req_id\":\"%s\",\"ok\":false,"
+                                         "\"error\":\"device_busy\",\"retry_after_ms\":2000}",
+                                         sniffed.id, sniffed.id);
+                        if (n > 0 && (size_t)n < sizeof(wire)) {
+                            esp_websocket_client_send_text(data->client, wire, n, pdMS_TO_TICKS(100));
+                        }
+                    }
+                    free(msg_copy);
+                }
             }
         }
     }
 }
 
+static void pair_approval_complete(cJSON *status, void *ctx) {
+    const cJSON *selected = cJSON_GetObjectItemCaseSensitive(status, "selected");
+    const cJSON *state = cJSON_GetObjectItemCaseSensitive(status, "status");
+    const cJSON *error = cJSON_GetObjectItemCaseSensitive(status, "error");
+    bool approved = cJSON_IsString(state) && !strcmp(state->valuestring, "answered") &&
+                    cJSON_IsString(selected) && !strcmp(selected->valuestring, "Approve");
+    const char *reason = approved ? "approved" : "denied";
+    if (cJSON_IsString(state) && (!strcmp(state->valuestring, "pending") || !strcmp(state->valuestring, "timeout"))) reason = "timeout";
+    if (cJSON_IsString(error) && !strcmp(error->valuestring, "screenless_build")) reason = "screenless_build";
+    cJSON *reply = cJSON_CreateObject();
+    cJSON_AddStringToObject(reply, "type", "bridge.res");
+    cJSON_AddStringToObject(reply, "id", ctx ? (char *)ctx : "");
+    cJSON_AddStringToObject(reply, "req_id", ctx ? (char *)ctx : "");
+    cJSON_AddBoolToObject(reply, "ok", true);
+    cJSON *payload = cJSON_AddObjectToObject(reply, "payload");
+    cJSON_AddBoolToObject(payload, "approved", approved);
+    cJSON_AddStringToObject(payload, "reason", reason);
+    char *wire = cJSON_PrintUnformatted(reply);
+    if (wire) {
+        lock_transport();
+        if (g_cloud_ws && esp_websocket_client_is_connected(g_cloud_ws)) esp_websocket_client_send_text(g_cloud_ws, wire, strlen(wire), pdMS_TO_TICKS(2000));
+        unlock_transport();
+        free(wire);
+    }
+    cJSON_Delete(reply);
+    cJSON_Delete(status);
+    free(ctx);
+    g_pair_approval_active.store(false);
+    g_cloud_rpc_busy.store(false);
+}
+
+// Session ids are bridge-generated hex; accept only a conservative token so the id can be echoed
+// into a JSON frame and an HTML attribute without further escaping.
+static bool is_valid_cloud_client_id(const char *id) {
+    if (id == nullptr) return false;
+    size_t n = 0;
+    for (; id[n] != '\0'; ++n) {
+        if (n >= sizeof(CloudClientInfo::id) - 1) return false;
+        char c = id[n];
+        bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_';
+        if (!ok) return false;
+    }
+    return n > 0;
+}
+
+// Copies an untrusted label: control bytes become spaces and the copy never ends inside a UTF-8
+// sequence. HTML escaping is the renderer's job.
+static void copy_cloud_client_name(char *dst, size_t cap, const char *src) {
+    size_t n = 0;
+    while (src[n] != '\0' && n < cap - 1) {
+        unsigned char c = (unsigned char)src[n];
+        dst[n] = (c < 0x20 || c == 0x7F) ? ' ' : (char)c;
+        ++n;
+    }
+    if (src[n] != '\0') {
+        // Truncated: drop a partial multi-byte sequence at the cut.
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) --n;
+    }
+    dst[n] = '\0';
+}
+
+// Replaces the RAM roster with a full "bridge.clients" snapshot. Zero NVS writes.
+static void apply_cloud_clients_snapshot(const cJSON *msg) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(msg, "clients");
+    if (!cJSON_IsArray(arr)) return;
+    lock_state();
+    memset(g_cloud_clients, 0, sizeof(g_cloud_clients));
+    uint8_t count = 0;
+    const cJSON *it = nullptr;
+    cJSON_ArrayForEach(it, arr) {
+        if (count >= kMaxCloudClients) break;
+        const cJSON *j_id = cJSON_GetObjectItemCaseSensitive(it, "id");
+        if (!cJSON_IsString(j_id) || !is_valid_cloud_client_id(j_id->valuestring)) continue;
+        CloudClientInfo &c = g_cloud_clients[count];
+        snprintf(c.id, sizeof(c.id), "%s", j_id->valuestring);
+        const cJSON *j_name = cJSON_GetObjectItemCaseSensitive(it, "name");
+        copy_cloud_client_name(c.name, sizeof(c.name),
+            (cJSON_IsString(j_name) && j_name->valuestring && j_name->valuestring[0]) ? j_name->valuestring : "AI Assistant");
+        const cJSON *j_kind = cJSON_GetObjectItemCaseSensitive(it, "kind");
+        snprintf(c.kind, sizeof(c.kind), "%s",
+            (cJSON_IsString(j_kind) && !strcmp(j_kind->valuestring, "oauth")) ? "oauth" : "static");
+        const cJSON *j_created = cJSON_GetObjectItemCaseSensitive(it, "created_at");
+        const cJSON *j_used = cJSON_GetObjectItemCaseSensitive(it, "last_used_at");
+        c.created_at = (cJSON_IsNumber(j_created) && j_created->valuedouble > 0) ? (uint32_t)j_created->valuedouble : 0;
+        c.last_used_at = (cJSON_IsNumber(j_used) && j_used->valuedouble > 0) ? (uint32_t)j_used->valuedouble : 0;
+        ++count;
+    }
+    g_cloud_client_count = count;
+    g_cloud_clients_synced = true;
+    unlock_state();
+}
+
+static void clear_cloud_clients_locked() {
+    memset(g_cloud_clients, 0, sizeof(g_cloud_clients));
+    g_cloud_client_count = 0;
+    g_cloud_clients_synced = false;
+}
+
 static void handle_cloud_bridge_message_on_worker(const char *msg_str) {
     if (msg_str == nullptr || msg_str[0] == '\0') return;
     cJSON *msg = cJSON_Parse(msg_str);
-    if (msg == nullptr) return;
+    if (msg == nullptr) {
+        g_cloud_rpc_busy.store(false);
+        return;
+    }
 
     const cJSON *j_type = cJSON_GetObjectItemCaseSensitive(msg, "type");
     const char *type_str = cJSON_IsString(j_type) ? j_type->valuestring : "";
 
+    if (strcmp(type_str, "ping") == 0) {
+        lock_transport();
+        if (g_cloud_ws != nullptr && esp_websocket_client_is_connected(g_cloud_ws)) {
+            static const char kPong[] = "{\"type\":\"pong\"}";
+            esp_websocket_client_send_text(g_cloud_ws, kPong, (int)(sizeof(kPong) - 1), pdMS_TO_TICKS(2000));
+        }
+        unlock_transport();
+        cJSON_Delete(msg);
+        return;
+    }
+
+    if (strcmp(type_str, "bridge.clients") == 0) {
+        apply_cloud_clients_snapshot(msg);
+        cJSON_Delete(msg);
+        return;
+    }
+
     if (strcmp(type_str, "paired") == 0) {
         const cJSON *j_tok = cJSON_GetObjectItemCaseSensitive(msg, "device_token");
-        if (cJSON_IsString(j_tok) && j_tok->valuestring && j_tok->valuestring[0]) {
+        if (cJSON_IsString(j_tok) && j_tok->valuestring && j_tok->valuestring[0] &&
+            strlen(j_tok->valuestring) <= 64 && get_config().cloud_bridge_enabled && persist_cloud_credentials(j_tok->valuestring, true)) {
             lock_state();
             snprintf(g_cfg.cloud_device_token, sizeof(g_cfg.cloud_device_token),
                      "%s", j_tok->valuestring);
-            g_status.cloud_pair_code[0] = '\0';
+            g_cfg.cloud_paired = true; g_cloud_pending_token[0] = 0; g_status.cloud_pair_code[0] = 0;
             g_status.cloud_pair_expires_at = 0;
             refresh_active_flag_locked();
             unlock_state();
-            g_nvs_save_pending.store(true, std::memory_order_relaxed);
+            g_cloud_needs_reconnect.store(true);
             wake_supervisor();
 #ifndef CONFIG_SCREENLESS
             show_toast_banner("Cloud AI Bridge paired successfully!", 0x10B981, 5000);
@@ -2952,7 +3489,40 @@ static void handle_cloud_bridge_message_on_worker(const char *msg_str) {
         const char *cmd_name = (cJSON_IsString(j_cmd) && j_cmd->valuestring) ? j_cmd->valuestring : nullptr;
 
         const cJSON *j_params = cJSON_GetObjectItemCaseSensitive(msg, "params");
-        cJSON *res_payload = dispatch_ai_command(cmd_name, j_params);
+        cJSON *res_payload = nullptr;
+        if (cmd_name && !strcmp(cmd_name, "pair.approve")) {
+            if (g_pair_approval_active.exchange(true)) res_payload = busy_payload();
+            else {
+                cJSON *prompt = cJSON_CreateObject();
+                char message[256];
+                const cJSON *name = cJSON_GetObjectItemCaseSensitive(j_params, "client_name");
+                const cJSON *origin = cJSON_GetObjectItemCaseSensitive(j_params, "origin");
+                snprintf(message, sizeof(message), "Allow %.24s (%.128s) to control this station?",
+                    cJSON_IsString(name) ? name->valuestring : "AI client", cJSON_IsString(origin) ? origin->valuestring : "unknown origin");
+                // Strip control characters, never interpret remote text as LVGL markup.
+                for (char *p = message; *p; ++p) if ((unsigned char)*p < 32 || (unsigned char)*p > 126) *p = '?';
+                cJSON_AddStringToObject(prompt, "title", "Pair AI Client");
+                cJSON_AddStringToObject(prompt, "prompt", message);
+                const char *options[] = {"Approve", "Deny"};
+                cJSON_AddItemToObject(prompt, "options", cJSON_CreateStringArray(options, 2));
+                const cJSON *t = cJSON_GetObjectItemCaseSensitive(j_params, "timeout_s");
+                int seconds = cJSON_IsNumber(t) ? t->valueint : 45;
+                if (seconds < 5) seconds = 5;
+                if (seconds > 55) seconds = 55;
+                cJSON_AddNumberToObject(prompt, "timeout_s", seconds);
+                char *context = strdup(corr_id);
+                bool started = false;
+                cJSON *status = context ? action_display_ask_touch_async(prompt, seconds * 1000, pair_approval_complete, context, &started) : busy_payload();
+                cJSON_Delete(prompt);
+                if (!started) pair_approval_complete(status, context);
+                cJSON_Delete(msg);
+                return;
+            }
+        } else if (cmd_name && !strcmp(cmd_name, "display.ask_touch")) {
+            res_payload = action_display_ask_touch_async(j_params, 0, nullptr, nullptr, nullptr);
+        } else if (cmd_name && !strcmp(cmd_name, "display.draw_image")) {
+            res_payload = action_display_draw_image_impl(j_params, true);
+        } else res_payload = dispatch_ai_command(cmd_name, j_params);
 
         cJSON *reply = cJSON_CreateObject();
         cJSON_AddStringToObject(reply, "type", "bridge.res");
@@ -2962,6 +3532,7 @@ static void handle_cloud_bridge_message_on_worker(const char *msg_str) {
             const cJSON *j_ok = cJSON_GetObjectItemCaseSensitive(res_payload, "ok");
             bool ok = !cJSON_IsBool(j_ok) || cJSON_IsTrue(j_ok);
             cJSON_AddBoolToObject(reply, "ok", ok);
+            if (!ok) cJSON_AddNumberToObject(reply, "retry_after_ms", 2000);
             if (!ok) {
                 const cJSON *j_err = cJSON_GetObjectItemCaseSensitive(res_payload, "error");
                 if (cJSON_IsString(j_err) && j_err->valuestring) {
@@ -2987,6 +3558,7 @@ static void handle_cloud_bridge_message_on_worker(const char *msg_str) {
         }
     }
 
+    if (!strcmp(type_str, "bridge.req") || !strcmp(type_str, "cmd") || !strcmp(type_str, "invoke")) g_cloud_rpc_busy.store(false);
     cJSON_Delete(msg);
 }
 
@@ -3027,19 +3599,13 @@ static void start_cloud_bridge_ws_if_needed() {
 
     const char *gw_id = MdnsDiscovery::get_stable_gateway_id();
     char full_uri[448] = {};
-    bool has_q = (strchr(cfg.cloud_bridge_url, '?') != nullptr);
-    bool has_dev = (strstr(cfg.cloud_bridge_url, "device_id=") != nullptr);
-    if (!has_dev) {
-        snprintf(full_uri, sizeof(full_uri), "%s%cdevice_id=%s",
-                 cfg.cloud_bridge_url, has_q ? '&' : '?', gw_id);
-    } else {
-        snprintf(full_uri, sizeof(full_uri), "%s", cfg.cloud_bridge_url);
-    }
-    if (cfg.cloud_device_token[0] != '\0' && strstr(full_uri, "token=") == nullptr) {
-        size_t cur = strlen(full_uri);
-        snprintf(full_uri + cur, sizeof(full_uri) - cur, "%ctoken=%s",
-                 strchr(full_uri, '?') ? '&' : '?', cfg.cloud_device_token);
-    }
+    snprintf(full_uri, sizeof(full_uri), "%s", cfg.cloud_bridge_url);
+    // Never transport credentials in query strings (including saved legacy URLs).
+    if (char *q = strchr(full_uri, '?')) *q = '\0';
+    lock_state();
+    if (g_cloud_pending_token[0]) snprintf(cfg.cloud_device_token, sizeof(cfg.cloud_device_token), "%s", g_cloud_pending_token);
+    unlock_state();
+    if (!cfg.cloud_device_token[0]) return;
 
     char hdrs[256] = {};
     if (cfg.cloud_device_token[0] != '\0') {
@@ -3056,10 +3622,10 @@ static void start_cloud_bridge_ws_if_needed() {
     ws_cfg.buffer_size = 4096;
     ws_cfg.task_stack = 8192;
     ws_cfg.task_prio = 4;
-    ws_cfg.reconnect_timeout_ms = 8000;
+    ws_cfg.disable_auto_reconnect = true;
     ws_cfg.network_timeout_ms = 10000;
     ws_cfg.ping_interval_sec = 25;
-    ws_cfg.enable_close_reconnect = true;
+    ws_cfg.enable_close_reconnect = false;
     ws_cfg.crt_bundle_attach = esp_crt_bundle_attach;
 
     esp_websocket_client_handle_t ws = esp_websocket_client_init(&ws_cfg);
@@ -3079,6 +3645,182 @@ static void start_cloud_bridge_ws_if_needed() {
     g_cloud_ws = ws;
     g_cloud_ws_started = true;
     unlock_transport();
+}
+
+static void sanitize_inline_text(char *dst, size_t dst_cap, const char *src) {
+    if (dst == nullptr || dst_cap == 0) return;
+    if (src == nullptr) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t w = 0;
+    for (size_t r = 0; src[r] != '\0' && w + 1 < dst_cap; ++r) {
+        char ch = src[r];
+        if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+        else if (ch == '"') ch = '\'';
+        dst[w++] = ch;
+    }
+    dst[w] = '\0';
+}
+
+static char *build_openclaw_agent_request_params(const char *event_name, const char *raw_json) {
+    if (event_name == nullptr || raw_json == nullptr) return nullptr;
+    cJSON *ev = cJSON_Parse(raw_json);
+    if (ev == nullptr) return nullptr;
+
+    Config cfg = get_config();
+    RuntimeStatus st = get_runtime_status();
+    const char *node_id = st.openclaw_device_id[0] ? st.openclaw_device_id : MdnsDiscovery::get_stable_gateway_id();
+    const char *raw_dev = Settings::get_device_name() ? Settings::get_device_name() : "WeatherXM WG1200";
+    char dev_clean[64] = {};
+    sanitize_inline_text(dev_clean, sizeof(dev_clean), raw_dev);
+
+    const char *session_key = cfg.openclaw_session_key[0] ? cfg.openclaw_session_key : "main";
+    const cJSON *j_ev_sess = cJSON_GetObjectItemCaseSensitive(ev, "session_key");
+    if (!cJSON_IsString(j_ev_sess)) j_ev_sess = cJSON_GetObjectItemCaseSensitive(ev, "sessionKey");
+    if (cJSON_IsString(j_ev_sess) && j_ev_sess->valuestring && j_ev_sess->valuestring[0] != '\0') {
+        session_key = j_ev_sess->valuestring;
+    }
+
+    // Sized for a full 1024-byte custom quick-action prompt plus the node/device/action/location header.
+    static constexpr size_t MSG_CAP = 1536;
+    char *msg = static_cast<char *>(heap_caps_malloc(MSG_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (msg == nullptr) {
+        msg = static_cast<char *>(malloc(MSG_CAP));
+    }
+    if (msg == nullptr) {
+        cJSON_Delete(ev);
+        return nullptr;
+    }
+    msg[0] = '\0';
+
+    bool should_emit = true;
+    if (strcmp(event_name, "touch.answer") == 0) {
+        const cJSON *j_status = cJSON_GetObjectItemCaseSensitive(ev, "status");
+        const char *status_s = (cJSON_IsString(j_status) && j_status->valuestring) ? j_status->valuestring : "";
+        if (strcmp(status_s, "answered") != 0) {
+            should_emit = false;
+        } else {
+            const cJSON *j_req = cJSON_GetObjectItemCaseSensitive(ev, "request_id");
+            const cJSON *j_sel = cJSON_GetObjectItemCaseSensitive(ev, "selected");
+            const cJSON *j_prm = cJSON_GetObjectItemCaseSensitive(ev, "prompt");
+            char sel_clean[64] = {};
+            char prm_clean[192] = {};
+            sanitize_inline_text(sel_clean, sizeof(sel_clean),
+                                 (cJSON_IsString(j_sel) && j_sel->valuestring) ? j_sel->valuestring : "");
+            sanitize_inline_text(prm_clean, sizeof(prm_clean),
+                                 (cJSON_IsString(j_prm) && j_prm->valuestring) ? j_prm->valuestring : "");
+            snprintf(msg, MSG_CAP,
+                     "[WG1200 touch.answer] node=%s device=\"%s\" request_id=\"%s\" selected=\"%s\" prompt=\"%s\"",
+                     node_id,
+                     dev_clean,
+                     (cJSON_IsString(j_req) && j_req->valuestring) ? j_req->valuestring : "",
+                     sel_clean,
+                     prm_clean);
+        }
+    } else if (strcmp(event_name, "weather.threshold") == 0) {
+        const cJSON *j_kind = cJSON_GetObjectItemCaseSensitive(ev, "kind");
+        const char *kind = (cJSON_IsString(j_kind) && j_kind->valuestring) ? j_kind->valuestring : "unknown";
+        const char *metric = kind;
+        double val = 0.0;
+        double thr = 0.0;
+        if (strcmp(kind, "wind_gust_high") == 0) {
+            metric = "wind_gust_ms";
+            const cJSON *jv = cJSON_GetObjectItemCaseSensitive(ev, "value_ms");
+            const cJSON *jt = cJSON_GetObjectItemCaseSensitive(ev, "threshold_ms");
+            if (cJSON_IsNumber(jv)) val = jv->valuedouble;
+            if (cJSON_IsNumber(jt)) thr = jt->valuedouble;
+        } else if (strcmp(kind, "rain_rate_high") == 0) {
+            metric = "rain_rate_mmh";
+            const cJSON *jv = cJSON_GetObjectItemCaseSensitive(ev, "value_mmh");
+            const cJSON *jt = cJSON_GetObjectItemCaseSensitive(ev, "threshold_mmh");
+            if (cJSON_IsNumber(jv)) val = jv->valuedouble;
+            if (cJSON_IsNumber(jt)) thr = jt->valuedouble;
+        } else if (strcmp(kind, "pressure_rapid_drop") == 0) {
+            metric = "pressure_drop_hpa";
+            const cJSON *jv = cJSON_GetObjectItemCaseSensitive(ev, "drop_hpa");
+            const cJSON *jt = cJSON_GetObjectItemCaseSensitive(ev, "threshold_hpa");
+            if (cJSON_IsNumber(jv)) val = jv->valuedouble;
+            if (cJSON_IsNumber(jt)) thr = jt->valuedouble;
+        }
+        snprintf(msg, MSG_CAP,
+                 "[WG1200 weather.threshold] node=%s device=\"%s\" metric=\"%s\" value=%.2f threshold=%.2f",
+                 node_id, dev_clean, metric, val, thr);
+    } else if (strcmp(event_name, "ui.quick_action") == 0) {
+        const cJSON *j_act = cJSON_GetObjectItemCaseSensitive(ev, "action");
+        const cJSON *j_prm = cJSON_GetObjectItemCaseSensitive(ev, "prompt");
+        const char *act = (cJSON_IsString(j_act) && j_act->valuestring) ? j_act->valuestring : "unknown";
+        const char *prompt_src = (cJSON_IsString(j_prm) && j_prm->valuestring && j_prm->valuestring[0] != '\0')
+                                     ? j_prm->valuestring
+                                     : nullptr;
+
+        char loc_ctx[160] = {};
+        if (strcmp(act, "weather_brief") == 0) {
+            StationLocation loc = get_station_location();
+            size_t pos = 0;
+            if (loc.address[0] != '\0') {
+                char addr_clean[64] = {};
+                sanitize_inline_text(addr_clean, sizeof(addr_clean), loc.address);
+                pos += snprintf(loc_ctx + pos, sizeof(loc_ctx) - pos, " location=\"%s\"", addr_clean);
+            }
+            if (loc.has_coords && pos + 32 < sizeof(loc_ctx)) {
+                pos += snprintf(loc_ctx + pos, sizeof(loc_ctx) - pos, " lat=%.4f lon=%.4f", loc.lat, loc.lon);
+            }
+            if (loc.h3_cell[0] != '\0' && pos + 24 < sizeof(loc_ctx)) {
+                pos += snprintf(loc_ctx + pos, sizeof(loc_ctx) - pos, " h3=\"%s\"", loc.h3_cell);
+            }
+            if (prompt_src == nullptr) {
+                prompt_src =
+                    "Query WeatherXM FACT MCP (weatherxm-fact get_best_forecast_model) for the top forecast model at this location, "
+                    "fetch the next 24h forecast for that winning model from Open-Meteo or Meteoblue, compare briefly with live weather.read, "
+                    "and render a concise forecast card on this WG1200 via display.show_card naming the winning FACT model.";
+            }
+        }
+
+        // Heap (PSRAM-first) buffer: custom Web Console prompts may be up to 1024 bytes and must reach
+        // the agent in full, not truncated at the old 383-char stack buffer.
+        static constexpr size_t PRM_CAP = 1025;
+        char *prm_clean = nullptr;
+        if (prompt_src != nullptr) {
+            prm_clean = static_cast<char *>(heap_caps_malloc(PRM_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (prm_clean == nullptr) prm_clean = static_cast<char *>(malloc(PRM_CAP));
+        }
+        if (prm_clean != nullptr) {
+            sanitize_inline_text(prm_clean, PRM_CAP, prompt_src);
+            snprintf(msg, MSG_CAP,
+                     "[WG1200 ui.quick_action] node=%s device=\"%s\" action=\"%s\"%s prompt=\"%s\"",
+                     node_id, dev_clean, act, loc_ctx, prm_clean);
+            free(prm_clean);
+        } else {
+            snprintf(msg, MSG_CAP,
+                     "[WG1200 ui.quick_action] node=%s device=\"%s\" action=\"%s\"%s",
+                     node_id, dev_clean, act, loc_ctx);
+        }
+    } else {
+        snprintf(msg, MSG_CAP, "[WG1200 %s] node=%s device=\"%s\"", event_name, node_id, dev_clean);
+    }
+
+    char *out_str = nullptr;
+    if (should_emit && msg[0] != '\0') {
+        cJSON *oc_params = cJSON_CreateObject();
+        cJSON *payload = cJSON_CreateObject();
+        if (oc_params != nullptr && payload != nullptr) {
+            cJSON_AddStringToObject(oc_params, "event", "agent.request");
+            cJSON_AddStringToObject(payload, "message", msg);
+            cJSON_AddStringToObject(payload, "sessionKey", session_key);
+            cJSON_AddBoolToObject(payload, "deliver", true);
+            cJSON_AddItemToObject(oc_params, "payload", payload);
+            out_str = cJSON_PrintUnformatted(oc_params);
+            cJSON_Delete(oc_params);
+        } else {
+            if (oc_params) cJSON_Delete(oc_params);
+            if (payload) cJSON_Delete(payload);
+        }
+    }
+
+    free(msg);
+    cJSON_Delete(ev);
+    return out_str;
 }
 
 static void ai_cmd_worker_task(void *arg) {
@@ -3101,12 +3843,8 @@ static void ai_cmd_worker_task(void *arg) {
                 send_cloud_hello_locked();
                 unlock_transport();
             } else if (item.json_str != nullptr) {
-                // Build OpenClaw node.event params: {"event": "<name>", "payloadJSON": "<json>"}
-                cJSON *oc_params = cJSON_CreateObject();
-                cJSON_AddStringToObject(oc_params, "event", item.event_name);
-                cJSON_AddStringToObject(oc_params, "payloadJSON", item.json_str);
-                char *oc_params_str = cJSON_PrintUnformatted(oc_params);
-                cJSON_Delete(oc_params);
+                // Build OpenClaw node.event(agent.request) params so Gateway wakes an agent turn
+                char *oc_params_str = build_openclaw_agent_request_params(item.event_name, item.json_str);
 
                 // Build Cloud Bridge node.event envelope: {"type":"node.event","event":"<name>","payload":<raw>}
                 cJSON *cld_env = cJSON_CreateObject();
@@ -3119,12 +3857,18 @@ static void ai_cmd_worker_task(void *arg) {
                 lock_transport();
                 if (oc_params_str != nullptr && g_oc_node != nullptr &&
                     esp_openclaw_node_get_connection_id(g_oc_node) != 0) {
-                    esp_openclaw_node_gateway_request(
+                    esp_err_t qerr = esp_openclaw_node_gateway_request(
                         g_oc_node,
                         "node.event",
                         oc_params_str,
-                        openclaw_noop_gateway_res_cb,
+                        openclaw_agent_request_res_cb,
                         nullptr);
+                    if (qerr != ESP_OK) {
+                        ESP_LOGW(TAG, "Failed to queue OpenClaw agent.request (%s): %s",
+                                 item.event_name, esp_err_to_name(qerr));
+                    } else {
+                        ESP_LOGI(TAG, "Sent OpenClaw agent.request for %s", item.event_name);
+                    }
                 }
                 if (cld_str != nullptr && g_cloud_ws != nullptr &&
                     esp_websocket_client_is_connected(g_cloud_ws)) {
@@ -3151,6 +3895,31 @@ static void ai_cmd_worker_task(void *arg) {
             lv_port_sem_take();
             UiViewSniffer::sync_ai_button_visibility();
             lv_port_sem_give();
+#endif
+        } else if (item.kind == WorkKind::CLOUD_PAIR_REQUEST) {
+            // Blocking HTTPS, so it runs here and never on the LVGL task. On success
+            // initiate_cloud_pairing() has already drawn the code/QR/countdown overlay.
+            const char *notice = nullptr;
+            if (g_ota_active.load(std::memory_order_relaxed)) {
+                notice = "Updating firmware. Try Connect AI again in a few minutes.";
+            } else if (!Wifi::is_connected()) {
+                notice = "No Wi-Fi. Connect the WG1200 to Wi-Fi, then tap Connect AI again.";
+            } else {
+                cJSON *res = initiate_cloud_pairing();
+                const cJSON *ok = res ? cJSON_GetObjectItemCaseSensitive(res, "ok") : nullptr;
+                if (!cJSON_IsTrue(ok)) {
+                    const cJSON *err = res ? cJSON_GetObjectItemCaseSensitive(res, "error") : nullptr;
+                    ESP_LOGW(TAG, "Touchscreen Connect AI failed: %s",
+                             cJSON_IsString(err) ? err->valuestring : "unknown");
+                    notice = "Couldn't get a code. Check the internet connection and try again.";
+                }
+                if (res != nullptr) cJSON_Delete(res);
+            }
+            g_cloud_pair_request_pending.store(false);
+#ifndef CONFIG_SCREENLESS
+            if (notice != nullptr) show_toast_banner(notice, 0xDC9A0E, 6000);
+#else
+            (void)notice;
 #endif
         }
     }
@@ -3210,7 +3979,7 @@ void open_quick_action_drawer() {
     g_drawer_modal = lv_obj_create(top);
     lv_obj_set_size(g_drawer_modal, LCD_WIDTH, LCD_HEIGHT);
     lv_obj_center(g_drawer_modal);
-    lv_obj_set_style_bg_color(g_drawer_modal, lv_color_hex(0x0B1120), 0);
+    lv_obj_set_style_bg_color(g_drawer_modal, lv_color_hex(0x0B0F19), 0);
     lv_obj_set_style_bg_opa(g_drawer_modal, LV_OPA_90, 0);
     lv_obj_set_style_border_width(g_drawer_modal, 0, 0);
     lv_obj_set_style_radius(g_drawer_modal, 0, 0);
@@ -3219,30 +3988,35 @@ void open_quick_action_drawer() {
 
     lv_obj_t *hdr = lv_label_create(g_drawer_modal);
     lv_obj_align(hdr, LV_ALIGN_TOP_LEFT, 4, 4);
-    lv_obj_set_style_text_color(hdr, lv_color_hex(0x38BDF8), 0);
+    lv_obj_set_style_text_color(hdr, lv_color_hex(0x00D5FF), 0);
     lv_obj_set_style_text_font(hdr, &lv_font_montserrat_22, 0);
     lv_label_set_text(hdr, "AI Quick Actions");
 
     lv_obj_t *close_btn = lv_btn_create(g_drawer_modal);
     lv_obj_set_size(close_btn, 44, 44);
     lv_obj_align(close_btn, LV_ALIGN_TOP_RIGHT, 0, -4);
-    lv_obj_set_style_bg_color(close_btn, lv_color_hex(0x1E293B), 0);
+    lv_obj_set_style_bg_color(close_btn, lv_color_hex(0x16242F), 0);
+    lv_obj_set_style_border_color(close_btn, lv_color_hex(0x243540), 0);
+    lv_obj_set_style_border_width(close_btn, 1, 0);
     lv_obj_set_style_radius(close_btn, 22, 0);
     lv_obj_add_event_cb(close_btn, drawer_close_cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *cl = lv_label_create(close_btn);
+    lv_obj_set_style_text_color(cl, lv_color_hex(0xE6EDF3), 0);
     lv_label_set_text(cl, LV_SYMBOL_CLOSE);
     lv_obj_center(cl);
 
     struct ActionDef {
         const char *id;
         const char *label;
-        uint32_t color;
+        uint32_t bg;
+        uint32_t border;
+        uint32_t fg;
     };
     static const ActionDef kActions[4] = {
-        {"weather_brief", "AI Weather Brief", 0x0284C7},
-        {"yard_camera", "Show LAN Camera", 0x059669},
-        {"smart_home_check", "Smart-Home Check", 0x4F46E5},
-        {"clear", "Clear AI Overlay", 0x334155},
+        {"weather_brief", "AI Forecast", 0x2F74DC, 0x317AE8, 0xFFFFFF},
+        {"yard_camera", "Show LAN Camera", 0x0D3A31, 0x1E8E5A, 0xFFFFFF},
+        {"smart_home_check", "Smart-Home Check", 0x2A2440, 0x7B5AD1, 0xFFFFFF},
+        {"clear", "Clear AI Overlay", 0x152236, 0x223B61, 0xFFFFFF},
     };
 
     lv_obj_t *grid = lv_obj_create(g_drawer_modal);
@@ -3258,14 +4032,16 @@ void open_quick_action_drawer() {
     for (size_t i = 0; i < 4; ++i) {
         lv_obj_t *btn = lv_btn_create(grid);
         lv_obj_set_size(btn, 436, 78);
-        lv_obj_set_style_bg_color(btn, lv_color_hex(kActions[i].color), 0);
-        lv_obj_set_style_radius(btn, 16, 0);
+        lv_obj_set_style_bg_color(btn, lv_color_hex(kActions[i].bg), 0);
+        lv_obj_set_style_border_color(btn, lv_color_hex(kActions[i].border), 0);
+        lv_obj_set_style_border_width(btn, 1, 0);
+        lv_obj_set_style_radius(btn, 12, 0);
         lv_obj_add_event_cb(btn, drawer_action_btn_cb, LV_EVENT_CLICKED,
                             const_cast<char *>(kActions[i].id));
 
         lv_obj_t *lbl = lv_label_create(btn);
         lv_obj_set_style_text_font(lbl, &lv_font_montserrat_20, 0);
-        lv_obj_set_style_text_color(lbl, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_text_color(lbl, lv_color_hex(kActions[i].fg), 0);
         lv_label_set_text(lbl, kActions[i].label);
         lv_obj_center(lbl);
     }
@@ -3369,6 +4145,7 @@ void on_weather_observation(float wind_gust_ms, float rain_rate_mmh, float press
             cJSON *ev = cJSON_CreateObject();
             cJSON_AddStringToObject(ev, "kind", "pressure_rapid_drop");
             cJSON_AddNumberToObject(ev, "drop_hpa", g_baseline_pressure_hpa - pressure_hpa);
+            cJSON_AddNumberToObject(ev, "threshold_hpa", cfg.pressure_drop_hpa_threshold);
             cJSON_AddNumberToObject(ev, "current_hpa", pressure_hpa);
             enqueue_outbound_ai_event("weather.threshold", ev);
             cJSON_Delete(ev);
@@ -3382,18 +4159,105 @@ void on_weather_observation(float wind_gust_ms, float rain_rate_mmh, float press
 static StackType_t s_sup_stack[6144];
 static StaticTask_t s_sup_tcb;
 
+static bool persist_cloud_credentials(const char *token, bool paired) {
+    if (!token || strlen(token) > 64 || strchr(token, '\r') || strchr(token, '\n') ||
+        !g_cloud_commit_mutex || !g_cloud_commit_done || !g_sup_task_handle) return false;
+    if (xSemaphoreTake(g_cloud_commit_mutex, CLOUD_COMMIT_TIMEOUT_TICKS) != pdTRUE) {
+        ESP_LOGE(TAG, "Cloud credential commit: another commit is still in progress");
+        return false;
+    }
+    // A request that timed out earlier may have been completed afterwards; discard its signal.
+    xSemaphoreTake(g_cloud_commit_done, 0);
+    portENTER_CRITICAL(&g_cloud_commit_slot_mux);
+    snprintf(g_cloud_commit_token, sizeof(g_cloud_commit_token), "%s", token);
+    g_cloud_commit_paired = paired;
+    const uint32_t seq = ++g_cloud_commit_seq;
+    portEXIT_CRITICAL(&g_cloud_commit_slot_mux);
+    g_cloud_commit_pending.store(true);
+    wake_supervisor();
+
+    bool answered = false;
+    esp_err_t result = ESP_ERR_TIMEOUT;
+    TimeOut_t wait_state;
+    TickType_t remaining = CLOUD_COMMIT_TIMEOUT_TICKS;
+    vTaskSetTimeOutState(&wait_state);
+    while (xSemaphoreTake(g_cloud_commit_done, remaining) == pdTRUE) {
+        portENTER_CRITICAL(&g_cloud_commit_slot_mux);
+        answered = (g_cloud_commit_done_seq == seq);
+        result = g_cloud_commit_result;
+        portEXIT_CRITICAL(&g_cloud_commit_slot_mux);
+        if (answered || xTaskCheckForTimeOut(&wait_state, &remaining) == pdTRUE) {
+            break;
+        }
+    }
+    if (!answered) {
+        // Withdraw the request if the supervisor has not picked it up. If it already has, the
+        // write may still land; either way the caller is told it failed and must not assume
+        // the new credentials are stored.
+        bool withdrawn = g_cloud_commit_pending.exchange(false);
+        ESP_LOGE(TAG, "Cloud credential commit timed out after %u ms (%s)",
+                 (unsigned)pdTICKS_TO_MS(CLOUD_COMMIT_TIMEOUT_TICKS),
+                 withdrawn ? "withdrawn" : "supervisor still writing");
+    }
+    xSemaphoreGive(g_cloud_commit_mutex);
+    return answered && result == ESP_OK;
+}
+
 static void ai_supervisor_task(void *arg) {
     (void)arg;
     int64_t wifi_up_since_ms = 0;
 
     for (;;) {
+        if (g_cloud_commit_pending.exchange(false)) {
+            char token[sizeof(g_cloud_commit_token)];
+            portENTER_CRITICAL(&g_cloud_commit_slot_mux);
+            memcpy(token, g_cloud_commit_token, sizeof(token));
+            const bool paired = g_cloud_commit_paired;
+            const uint32_t seq = g_cloud_commit_seq;
+            portEXIT_CRITICAL(&g_cloud_commit_slot_mux);
+            nvs_handle_t h = 0;
+            esp_err_t e = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+            if (e == ESP_OK) {
+                e = nvs_set_str(h, "cld_tok", token);
+                if (e == ESP_OK) e = nvs_set_u8(h, "cld_paired", paired ? 1 : 0);
+                if (e == ESP_OK) e = nvs_commit(h);
+                nvs_close(h);
+            }
+            portENTER_CRITICAL(&g_cloud_commit_slot_mux);
+            g_cloud_commit_result = e;
+            g_cloud_commit_done_seq = seq;
+            portEXIT_CRITICAL(&g_cloud_commit_slot_mux);
+            xSemaphoreGive(g_cloud_commit_done);
+        }
+        if (g_cloud_paired_migration_pending.exchange(false)) {
+            // Persist the 0.9.1 -> 0.9.3 pairing carried over at boot. Only an absent key is
+            // written, so a pair or unpair committed since boot is never overwritten. On
+            // failure the key stays absent and the next boot migrates again.
+            nvs_handle_t h = 0;
+            esp_err_t e = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+            if (e == ESP_OK) {
+                uint8_t existing = 0;
+                e = nvs_get_u8(h, "cld_paired", &existing);
+                if (e == ESP_ERR_NVS_NOT_FOUND) {
+                    e = nvs_set_u8(h, "cld_paired", 1);
+                    if (e == ESP_OK) e = nvs_commit(h);
+                    if (e == ESP_OK) ESP_LOGI(TAG, "Cloud AI pairing migration persisted (cld_paired=1)");
+                }
+                nvs_close(h);
+            }
+            if (e != ESP_OK) {
+                ESP_LOGW(TAG, "Cloud AI pairing migration not persisted (%s), will retry next boot",
+                         esp_err_to_name(e));
+            }
+        }
         // 1. Always commit pending NVS configuration writes first on our internal DRAM stack
         if (g_nvs_save_pending.exchange(false, std::memory_order_relaxed)) {
             save_config_to_nvs_on_dram_stack();
         }
 
         bool ota = g_ota_active.load(std::memory_order_relaxed);
-        bool need_reconn = g_oc_needs_reconnect.exchange(false, std::memory_order_relaxed);
+        bool need_oc_reconn = g_oc_needs_reconnect.exchange(false, std::memory_order_relaxed);
+        bool need_cloud_reconn = g_cloud_needs_reconnect.exchange(false, std::memory_order_relaxed);
 
         if (ota) {
             rebuild_openclaw_node_if_needed();
@@ -3402,10 +4266,14 @@ static void ai_supervisor_task(void *arg) {
             continue;
         }
 
-        if (need_reconn) {
+        if (need_oc_reconn) {
             rebuild_openclaw_node_if_needed();
+        }
+        if (need_cloud_reconn) {
             stop_cloud_bridge_ws();
             g_cloud_last_reconnect_ms = 0;
+            g_cloud_backoff_ms = 8000;
+            g_cloud_disconnected.store(false);
         }
 
         // 2. Zero-overhead idle sleep when neither OpenClaw nor Cloud Bridge is enabled
@@ -3414,8 +4282,9 @@ static void ai_supervisor_task(void *arg) {
         unlock_transport();
 
         if (!is_active() && !any_transport) {
-            if (!g_nvs_save_pending.load(std::memory_order_relaxed) &&
-                !g_oc_needs_reconnect.load(std::memory_order_relaxed)) {
+            if (!g_cloud_commit_pending.load() && !g_nvs_save_pending.load(std::memory_order_relaxed) &&
+                !g_oc_needs_reconnect.load(std::memory_order_relaxed) &&
+                !g_cloud_needs_reconnect.load(std::memory_order_relaxed)) {
                 ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             }
             continue;
@@ -3449,19 +4318,43 @@ static void ai_supervisor_task(void *arg) {
 
             RuntimeStatus st = get_runtime_status();
             lock_transport();
+            // Self-heal any stale connected flag if the underlying transport has no live connection
+            if (g_oc_node != nullptr && st.openclaw_connected &&
+                esp_openclaw_node_get_connection_id(g_oc_node) == 0) {
+                lock_state();
+                g_status.openclaw_connected = false;
+                if (strcmp(g_status.openclaw_state, "connected") == 0) {
+                    snprintf(g_status.openclaw_state, sizeof(g_status.openclaw_state), "ready_idle");
+                }
+                unlock_state();
+                st.openclaw_connected = false;
+            }
             if (g_oc_node != nullptr && !st.openclaw_connected && !st.openclaw_connecting &&
                 (g_oc_last_connect_attempt_ms == 0 || (now_ms - g_oc_last_connect_attempt_ms) >= 10000LL)) {
                 g_oc_last_connect_attempt_ms = now_ms;
                 esp_openclaw_node_connect_request_t req = {};
                 bool can_req = false;
-                if (esp_openclaw_node_has_saved_session(g_oc_node) &&
-                    cfg.openclaw_setup_code[0] == '\0' &&
-                    cfg.openclaw_gw_uri[0] == '\0') {
-                    req.source = ESP_OPENCLAW_NODE_CONNECT_SOURCE_SAVED_SESSION;
-                    can_req = true;
-                } else if (cfg.openclaw_setup_code[0] != '\0') {
+                bool has_saved = esp_openclaw_node_has_saved_session(g_oc_node);
+                bool saved_uri_matches = false;
+                if (has_saved) {
+                    if (cfg.openclaw_gw_uri[0] == '\0') {
+                        saved_uri_matches = true;
+                    } else {
+                        char *saved_uri = esp_openclaw_node_dup_gateway_uri(g_oc_node);
+                        if (saved_uri != nullptr) {
+                            saved_uri_matches = (strcmp(saved_uri, cfg.openclaw_gw_uri) == 0);
+                            free(saved_uri);
+                        }
+                    }
+                }
+                bool force_explicit = g_oc_force_explicit_auth.load(std::memory_order_relaxed);
+
+                if (cfg.openclaw_setup_code[0] != '\0') {
                     req.source = ESP_OPENCLAW_NODE_CONNECT_SOURCE_SETUP_CODE;
                     req.value = cfg.openclaw_setup_code;
+                    can_req = true;
+                } else if (has_saved && saved_uri_matches && !force_explicit) {
+                    req.source = ESP_OPENCLAW_NODE_CONNECT_SOURCE_SAVED_SESSION;
                     can_req = true;
                 } else if (cfg.openclaw_gw_uri[0] != '\0') {
                     if (cfg.openclaw_gw_token[0] != '\0') {
@@ -3472,6 +4365,9 @@ static void ai_supervisor_task(void *arg) {
                         req.source = ESP_OPENCLAW_NODE_CONNECT_SOURCE_NO_AUTH;
                         req.gateway_uri = cfg.openclaw_gw_uri;
                     }
+                    can_req = true;
+                } else if (has_saved) {
+                    req.source = ESP_OPENCLAW_NODE_CONNECT_SOURCE_SAVED_SESSION;
                     can_req = true;
                 }
 
@@ -3494,14 +4390,42 @@ static void ai_supervisor_task(void *arg) {
             }
         }
 
+        lock_state();
+        bool pair_expired = g_status.cloud_pair_expires_at && g_status.cloud_pair_expires_at <= (uint32_t)time(NULL);
+        bool ephemeral_expired = pair_expired && g_cloud_pending_token[0];
+        if (pair_expired) {
+            g_status.cloud_pair_code[0] = 0;
+            g_status.cloud_pair_expires_at = 0;
+            g_cloud_pending_token[0] = 0;
+        }
+        unlock_state();
+        if (ephemeral_expired) {
+            stop_cloud_bridge_ws();
+            g_cloud_disconnected.store(false);
+            g_cloud_last_reconnect_ms = 0;
+        }
+        // The supervisor owns retries; the WS library must not reconnect independently.
+        if (g_cloud_disconnected.exchange(false) && !need_cloud_reconn) {
+            stop_cloud_bridge_ws();
+            g_cloud_disconnected.store(false);
+            g_cloud_retry_ms = esp_random() % (g_cloud_backoff_ms + 1);
+            g_cloud_backoff_ms = g_cloud_backoff_ms >= 30000 ? 60000 : g_cloud_backoff_ms * 2;
+            g_cloud_last_reconnect_ms = now_ms;
+        }
+        if (get_runtime_status().cloud_bridge_connected) g_cloud_backoff_ms = 8000;
         // 5. Manage Layer 2 Cloud Bridge WebSocket
         if (cfg.cloud_bridge_enabled) {
             lock_transport();
             bool has_ws = (g_cloud_ws != nullptr && g_cloud_ws_started);
             unlock_transport();
-            if (!has_ws && (g_cloud_last_reconnect_ms == 0 || (now_ms - g_cloud_last_reconnect_ms) >= 8000LL)) {
+            if (!has_ws && (g_cloud_last_reconnect_ms == 0 || (now_ms - g_cloud_last_reconnect_ms) >= g_cloud_retry_ms)) {
                 g_cloud_last_reconnect_ms = now_ms;
                 start_cloud_bridge_ws_if_needed();
+                g_cloud_retry_ms = esp_random() % (g_cloud_backoff_ms + 1);
+                lock_transport();
+                bool started = g_cloud_ws != nullptr;
+                unlock_transport();
+                if (!started) g_cloud_backoff_ms = g_cloud_backoff_ms >= 30000 ? 60000 : g_cloud_backoff_ms * 2;
             }
         } else {
             lock_transport();
@@ -3523,6 +4447,7 @@ static void ai_supervisor_task(void *arg) {
 cJSON *get_config_json() {
     Config cfg = get_config();
     RuntimeStatus st = get_runtime_status();
+    const bool oc_connected = st.openclaw_connected && (strcmp(st.openclaw_state, "connected") == 0);
 
     cJSON *root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "ok", true);
@@ -3531,9 +4456,10 @@ cJSON *get_config_json() {
 
     cJSON_AddBoolToObject(root, "openclaw_enabled", cfg.openclaw_enabled);
     cJSON_AddStringToObject(root, "openclaw_gw_uri", cfg.openclaw_gw_uri);
+    cJSON_AddStringToObject(root, "openclaw_session_key", cfg.openclaw_session_key[0] ? cfg.openclaw_session_key : "main");
     cJSON_AddBoolToObject(root, "openclaw_has_setup_code", cfg.openclaw_setup_code[0] != '\0');
     cJSON_AddBoolToObject(root, "openclaw_has_token", cfg.openclaw_gw_token[0] != '\0');
-    cJSON_AddBoolToObject(root, "openclaw_connected", st.openclaw_connected);
+    cJSON_AddBoolToObject(root, "openclaw_connected", oc_connected);
     cJSON_AddStringToObject(root, "openclaw_state", st.openclaw_state);
     cJSON_AddStringToObject(root, "openclaw_device_id", st.openclaw_device_id);
 
@@ -3542,10 +4468,27 @@ cJSON *get_config_json() {
 
     cJSON_AddBoolToObject(root, "cloud_bridge_enabled", cfg.cloud_bridge_enabled);
     cJSON_AddStringToObject(root, "cloud_bridge_url", cfg.cloud_bridge_url);
-    cJSON_AddBoolToObject(root, "cloud_paired", cfg.cloud_device_token[0] != '\0');
+    cJSON_AddBoolToObject(root, "cloud_paired", cfg.cloud_paired);
     cJSON_AddBoolToObject(root, "cloud_bridge_connected", st.cloud_bridge_connected);
     cJSON_AddStringToObject(root, "cloud_pair_code", st.cloud_pair_code);
     cJSON_AddNumberToObject(root, "cloud_pair_expires_at", st.cloud_pair_expires_at);
+    // Connected AI Assistants roster (last bridge snapshot). Names are untrusted: escape in the UI.
+    cJSON *clients = cJSON_AddArrayToObject(root, "cloud_clients");
+    lock_state();
+    const bool clients_synced = g_cloud_clients_synced;
+    for (uint8_t i = 0; clients != nullptr && i < g_cloud_client_count && i < kMaxCloudClients; ++i) {
+        const CloudClientInfo &c = g_cloud_clients[i];
+        cJSON *o = cJSON_CreateObject();
+        if (o == nullptr) break;
+        cJSON_AddStringToObject(o, "id", c.id);
+        cJSON_AddStringToObject(o, "name", c.name);
+        cJSON_AddStringToObject(o, "kind", c.kind);
+        cJSON_AddNumberToObject(o, "created_at", c.created_at);
+        cJSON_AddNumberToObject(o, "last_used_at", c.last_used_at);
+        cJSON_AddItemToArray(clients, o);
+    }
+    unlock_state();
+    cJSON_AddBoolToObject(root, "cloud_clients_synced", clients_synced);
 
     cJSON_AddNumberToObject(root, "wind_gust_ms_threshold", cfg.wind_gust_ms_threshold);
     cJSON_AddNumberToObject(root, "rain_rate_mmh_threshold", cfg.rain_rate_mmh_threshold);
@@ -3559,6 +4502,7 @@ cJSON *get_config_json() {
     cJSON_AddBoolToObject(cfg_obj, "openclaw_enabled", cfg.openclaw_enabled);
     cJSON_AddStringToObject(cfg_obj, "openclaw_uri", cfg.openclaw_gw_uri);
     cJSON_AddStringToObject(cfg_obj, "openclaw_gw_uri", cfg.openclaw_gw_uri);
+    cJSON_AddStringToObject(cfg_obj, "openclaw_session_key", cfg.openclaw_session_key[0] ? cfg.openclaw_session_key : "main");
     cJSON_AddNumberToObject(cfg_obj, "gust_alert_threshold_ms", cfg.wind_gust_ms_threshold);
     cJSON_AddNumberToObject(cfg_obj, "rain_alert_threshold_mmh", cfg.rain_rate_mmh_threshold);
     cJSON_AddNumberToObject(cfg_obj, "pressure_drop_hpa_threshold", cfg.pressure_drop_hpa_threshold);
@@ -3569,8 +4513,8 @@ cJSON *get_config_json() {
     cJSON_AddItemToObject(root, "config", cfg_obj);
 
     cJSON *st_obj = cJSON_CreateObject();
-    cJSON_AddBoolToObject(st_obj, "openclaw_paired", st.openclaw_connected);
-    cJSON_AddBoolToObject(st_obj, "openclaw_connected", st.openclaw_connected);
+    cJSON_AddBoolToObject(st_obj, "openclaw_paired", oc_connected);
+    cJSON_AddBoolToObject(st_obj, "openclaw_connected", oc_connected);
     cJSON_AddStringToObject(st_obj, "openclaw_state_name", st.openclaw_state);
     cJSON_AddStringToObject(st_obj, "openclaw_device_id", st.openclaw_device_id);
     cJSON_AddBoolToObject(st_obj, "cloud_bridge_connected", st.cloud_bridge_connected);
@@ -3590,15 +4534,52 @@ cJSON *update_config_json(const cJSON *body, const char *query_str) {
         return err;
     }
 
+    const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(body, "cloud_bridge_enabled");
+    bool unpair = cJSON_IsFalse(enabled) || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(body, "cloud_unpair"));
+    if (unpair) {
+        if (!persist_cloud_credentials("", false)) {
+            cJSON *err = cJSON_CreateObject(); cJSON_AddBoolToObject(err, "ok", false);
+            cJSON_AddStringToObject(err, "error", "nvs_commit_failed"); return err;
+        }
+        lock_transport();
+        if (g_cloud_ws && esp_websocket_client_is_connected(g_cloud_ws)) {
+            const char *wire = "{\"type\":\"device.unpair\"}";
+            esp_websocket_client_send_text(g_cloud_ws, wire, strlen(wire), pdMS_TO_TICKS(2000));
+        }
+        unlock_transport();
+        lock_state();
+        g_cfg.cloud_device_token[0] = 0; g_cfg.cloud_paired = false;
+        g_cfg.cloud_bridge_enabled = false; g_cloud_pending_token[0] = 0;
+        g_status.cloud_pair_code[0] = 0; g_status.cloud_pair_expires_at = 0;
+        clear_cloud_clients_locked();
+        unlock_state();
+        g_cloud_needs_reconnect.store(true);
+    }
     lock_state();
+    bool oc_conn_changed = false;
+    bool oc_creds_updated = false;
+    bool cloud_conn_changed = false;
+
     const cJSON *v = nullptr;
     v = cJSON_GetObjectItemCaseSensitive(body, "openclaw_enabled");
-    if (cJSON_IsBool(v)) g_cfg.openclaw_enabled = cJSON_IsTrue(v);
+    if (cJSON_IsBool(v)) {
+        bool next_en = cJSON_IsTrue(v);
+        if (next_en != g_cfg.openclaw_enabled) {
+            oc_conn_changed = true;
+        }
+        g_cfg.openclaw_enabled = next_en;
+    }
 
     v = cJSON_GetObjectItemCaseSensitive(body, "openclaw_setup_code");
     if (!cJSON_IsString(v)) v = cJSON_GetObjectItemCaseSensitive(body, "setup_code");
     if (cJSON_IsString(v) && v->valuestring) {
         if (strcmp(v->valuestring, "__KEEP__") != 0) {
+            if (strcmp(g_cfg.openclaw_setup_code, v->valuestring) != 0) {
+                if (v->valuestring[0] != '\0') {
+                    oc_creds_updated = true;
+                    oc_conn_changed = true;
+                }
+            }
             snprintf(g_cfg.openclaw_setup_code, sizeof(g_cfg.openclaw_setup_code), "%s", v->valuestring);
         }
     }
@@ -3606,14 +4587,48 @@ cJSON *update_config_json(const cJSON *body, const char *query_str) {
     v = cJSON_GetObjectItemCaseSensitive(body, "openclaw_gw_uri");
     if (!cJSON_IsString(v)) v = cJSON_GetObjectItemCaseSensitive(body, "openclaw_uri");
     if (cJSON_IsString(v) && v->valuestring) {
-        snprintf(g_cfg.openclaw_gw_uri, sizeof(g_cfg.openclaw_gw_uri), "%s", v->valuestring);
+        const char *uri_str = v->valuestring;
+        // Support pasting a Base64 OpenClaw setup code directly into the URI field
+        if (uri_str[0] != '\0' &&
+            strncmp(uri_str, "ws://", 5) != 0 &&
+            strncmp(uri_str, "wss://", 6) != 0) {
+            snprintf(g_cfg.openclaw_setup_code, sizeof(g_cfg.openclaw_setup_code), "%s", uri_str);
+            g_cfg.openclaw_gw_uri[0] = '\0';
+            oc_creds_updated = true;
+            oc_conn_changed = true;
+        } else {
+            if (strcmp(g_cfg.openclaw_gw_uri, uri_str) != 0) {
+                oc_creds_updated = true;
+                oc_conn_changed = true;
+            }
+            snprintf(g_cfg.openclaw_gw_uri, sizeof(g_cfg.openclaw_gw_uri), "%s", uri_str);
+        }
     }
 
     v = cJSON_GetObjectItemCaseSensitive(body, "openclaw_gw_token");
     if (!cJSON_IsString(v)) v = cJSON_GetObjectItemCaseSensitive(body, "openclaw_token");
     if (cJSON_IsString(v) && v->valuestring) {
         if (strcmp(v->valuestring, "__KEEP__") != 0) {
+            if (strcmp(g_cfg.openclaw_gw_token, v->valuestring) != 0) {
+                oc_creds_updated = true;
+                oc_conn_changed = true;
+            }
             snprintf(g_cfg.openclaw_gw_token, sizeof(g_cfg.openclaw_gw_token), "%s", v->valuestring);
+        }
+    }
+    if (oc_creds_updated) {
+        g_oc_force_explicit_auth.store(true, std::memory_order_relaxed);
+    }
+
+    v = cJSON_GetObjectItemCaseSensitive(body, "openclaw_session_key");
+    if (!cJSON_IsString(v)) v = cJSON_GetObjectItemCaseSensitive(body, "session_key");
+    if (cJSON_IsString(v) && v->valuestring) {
+        const char *sk = v->valuestring;
+        while (*sk == ' ' || *sk == '\t') sk++;
+        if (*sk == '\0') {
+            snprintf(g_cfg.openclaw_session_key, sizeof(g_cfg.openclaw_session_key), "main");
+        } else {
+            snprintf(g_cfg.openclaw_session_key, sizeof(g_cfg.openclaw_session_key), "%s", sk);
         }
     }
 
@@ -3626,18 +4641,23 @@ cJSON *update_config_json(const cJSON *body, const char *query_str) {
     }
 
     v = cJSON_GetObjectItemCaseSensitive(body, "cloud_bridge_enabled");
-    if (cJSON_IsBool(v)) g_cfg.cloud_bridge_enabled = cJSON_IsTrue(v);
+    if (cJSON_IsBool(v)) {
+        bool next_cb = !unpair && cJSON_IsTrue(v);
+        if (next_cb != g_cfg.cloud_bridge_enabled) {
+            cloud_conn_changed = true;
+        }
+        g_cfg.cloud_bridge_enabled = next_cb;
+    }
 
     v = cJSON_GetObjectItemCaseSensitive(body, "cloud_bridge_url");
     if (cJSON_IsString(v) && v->valuestring && v->valuestring[0] != '\0') {
+        if (strcmp(g_cfg.cloud_bridge_url, v->valuestring) != 0) {
+            cloud_conn_changed = true;
+        }
         snprintf(g_cfg.cloud_bridge_url, sizeof(g_cfg.cloud_bridge_url), "%s", v->valuestring);
     }
 
-    v = cJSON_GetObjectItemCaseSensitive(body, "cloud_device_token");
-    if (!cJSON_IsString(v)) v = cJSON_GetObjectItemCaseSensitive(body, "cloud_bridge_token");
-    if (cJSON_IsString(v) && v->valuestring && strcmp(v->valuestring, "__KEEP__") != 0) {
-        snprintf(g_cfg.cloud_device_token, sizeof(g_cfg.cloud_device_token), "%s", v->valuestring);
-    }
+    // Device credentials are bridge-owned, never imported from configuration JSON.
 
     v = cJSON_GetObjectItemCaseSensitive(body, "wind_gust_ms_threshold");
     if (!cJSON_IsNumber(v)) v = cJSON_GetObjectItemCaseSensitive(body, "gust_alert_threshold_ms");
@@ -3654,11 +4674,45 @@ cJSON *update_config_json(const cJSON *body, const char *query_str) {
     unlock_state();
 
     g_nvs_save_pending.store(true, std::memory_order_relaxed);
-    g_oc_needs_reconnect.store(true, std::memory_order_relaxed);
+    if (oc_conn_changed) {
+        g_oc_needs_reconnect.store(true, std::memory_order_relaxed);
+    }
+    if (cloud_conn_changed) {
+        g_cloud_needs_reconnect.store(true, std::memory_order_relaxed);
+    }
     wake_supervisor();
     enqueue_ui_visibility_sync();
 
     return get_config_json();
+}
+
+bool revoke_cloud_client(const char *session_id) {
+    if (!is_valid_cloud_client_id(session_id)) return false;
+    char wire[96];
+    snprintf(wire, sizeof(wire), "{\"type\":\"bridge.revoke_client\",\"id\":\"%s\"}", session_id);
+    bool sent = false;
+    lock_transport();
+    if (g_cloud_ws != nullptr && esp_websocket_client_is_connected(g_cloud_ws)) {
+        sent = esp_websocket_client_send_text(g_cloud_ws, wire, (int)strlen(wire), pdMS_TO_TICKS(2000)) >= 0;
+    }
+    unlock_transport();
+    return sent;
+}
+
+bool request_cloud_pairing_async() {
+    bool expected = false;
+    if (!g_cloud_pair_request_pending.compare_exchange_strong(expected, true)) return false;
+    WorkItem item = {};
+    item.kind = WorkKind::CLOUD_PAIR_REQUEST;
+    if (!enqueue_work_item(item)) {
+        g_cloud_pair_request_pending.store(false);
+        return false;
+    }
+    return true;
+}
+
+bool is_cloud_pairing_request_pending() {
+    return g_cloud_pair_request_pending.load();
 }
 
 cJSON *initiate_cloud_pairing() {
@@ -3672,14 +4726,8 @@ cJSON *initiate_cloud_pairing() {
     bool use_http = false;
     if (strncmp(src, "wss://", 6) == 0) {
         rest = src + 6;
-    } else if (strncmp(src, "ws://", 5) == 0) {
-        rest = src + 5;
-        use_http = true;
     } else if (strncmp(src, "https://", 8) == 0) {
         rest = src + 8;
-    } else if (strncmp(src, "http://", 7) == 0) {
-        rest = src + 7;
-        use_http = true;
     } else {
         cJSON_AddBoolToObject(res, "ok", false);
         cJSON_AddStringToObject(res, "error", "invalid_cloud_bridge_url");
@@ -3702,6 +4750,7 @@ cJSON *initiate_cloud_pairing() {
                             Settings::get_device_name() ? Settings::get_device_name() : "WeatherXM WG1200");
     cJSON_AddStringToObject(req_body, "model", "WG1200");
     cJSON_AddStringToObject(req_body, "firmware", APP_VERSION);
+    cJSON_AddNumberToObject(req_body, "proto", 2);
     char *post_str = cJSON_PrintUnformatted(req_body);
     cJSON_Delete(req_body);
     if (post_str == nullptr) {
@@ -3720,6 +4769,8 @@ cJSON *initiate_cloud_pairing() {
 
     esp_http_client_config_t http_cfg = {};
     http_cfg.url = https_url;
+    http_cfg.disable_auto_redirect = true;
+    http_cfg.max_redirection_count = 0;
     http_cfg.timeout_ms = 10000;
     http_cfg.event_handler = http_download_event_cb;
     http_cfg.user_data = &st;
@@ -3735,6 +4786,10 @@ cJSON *initiate_cloud_pairing() {
 
     esp_http_client_set_method(client, HTTP_METHOD_POST);
     esp_http_client_set_header(client, "Content-Type", "application/json");
+    if (cfg.cloud_paired && cfg.cloud_device_token[0]) {
+        char bearer[80]; snprintf(bearer, sizeof(bearer), "Bearer %s", cfg.cloud_device_token);
+        esp_http_client_set_header(client, "Authorization", bearer);
+    }
     esp_http_client_set_post_field(client, post_str, (int)strlen(post_str));
 
     esp_err_t err = esp_http_client_perform(client);
@@ -3764,13 +4819,20 @@ cJSON *initiate_cloud_pairing() {
     const cJSON *j_dev_tok = cJSON_GetObjectItemCaseSensitive(parsed, "device_token");
     const cJSON *j_pair_url = cJSON_GetObjectItemCaseSensitive(parsed, "pair_url");
     const cJSON *j_exp = cJSON_GetObjectItemCaseSensitive(parsed, "expires_in_sec");
+    const cJSON *j_qr = cJSON_GetObjectItemCaseSensitive(parsed, "pair_qr_url");
+    const char *qr = cJSON_IsString(j_qr) ? j_qr->valuestring : "";
 
     const char *code_str = (cJSON_IsString(j_code) && j_code->valuestring) ? j_code->valuestring : "";
     const char *dev_tok_str = (cJSON_IsString(j_dev_tok) && j_dev_tok->valuestring) ? j_dev_tok->valuestring : "";
     const char *pair_url_str = (cJSON_IsString(j_pair_url) && j_pair_url->valuestring) ? j_pair_url->valuestring : "";
     uint32_t exp_sec = cJSON_IsNumber(j_exp) ? (uint32_t)j_exp->valuedouble : 600;
 
-    if (code_str[0] == '\0') {
+    char origin[192]; snprintf(origin, sizeof(origin), "%s://%s/", use_http ? "http" : "https", host_port);
+    bool valid_code = strlen(code_str) == 6 && strspn(code_str, "0123456789") == 6;
+    if (!valid_code || strlen(dev_tok_str) > 64 || strpbrk(dev_tok_str, "\r\n") ||
+        strncmp(qr, origin, strlen(origin)) || strlen(qr) > 512 ||
+        strncmp(pair_url_str, origin, strlen(origin)) || exp_sec == 0 || exp_sec > 600 ||
+        (!dev_tok_str[0] && !cfg.cloud_paired)) {
         cJSON_Delete(parsed);
         cJSON_AddBoolToObject(res, "ok", false);
         cJSON_AddStringToObject(res, "error", "missing_pair_code");
@@ -3781,35 +4843,52 @@ cJSON *initiate_cloud_pairing() {
     lock_state();
     g_cfg.cloud_bridge_enabled = true;
     if (dev_tok_str[0] != '\0') {
-        snprintf(g_cfg.cloud_device_token, sizeof(g_cfg.cloud_device_token), "%s", dev_tok_str);
+        snprintf(g_cloud_pending_token, sizeof(g_cloud_pending_token), "%s", dev_tok_str);
     }
     snprintf(g_status.cloud_pair_code, sizeof(g_status.cloud_pair_code), "%s", code_str);
     g_status.cloud_pair_expires_at = expires_at;
     refresh_active_flag_locked();
     unlock_state();
 
-    g_nvs_save_pending.store(true, std::memory_order_relaxed);
-    g_oc_needs_reconnect.store(true, std::memory_order_relaxed);
+    g_nvs_save_pending.store(true);
+    if (dev_tok_str[0]) g_cloud_needs_reconnect.store(true);
     wake_supervisor();
     enqueue_ui_visibility_sync();
-
-    // Render 6-digit pairing code prominently on the WG1200 480x480 touch screen
-    char card_body[256] = {};
-    snprintf(card_body, sizeof(card_body),
-             "Pairing Code:  %s\n\nOpen %s\nand enter this 6-digit code within %u minutes.",
-             code_str,
-             pair_url_str[0] ? pair_url_str : "esp.weatherxm.com/pair",
-             (unsigned)(exp_sec / 60));
-    cJSON *card_params = cJSON_CreateObject();
-    cJSON_AddStringToObject(card_params, "title", "Pair Cloud AI & MCP");
-    cJSON_AddStringToObject(card_params, "subtitle", "Claude / ChatGPT / Gemini / Home Assistant");
-    cJSON_AddStringToObject(card_params, "body", card_body);
-    cJSON_AddStringToObject(card_params, "accent", "#38BDF8");
-    cJSON_AddNumberToObject(card_params, "ttl_s", 300);
-    cJSON_AddStringToObject(card_params, "beep", "chime");
-    cJSON *card_res = action_display_show_card(card_params);
-    cJSON_Delete(card_res);
-    cJSON_Delete(card_params);
+#ifndef CONFIG_SCREENLESS
+    Backlight::turn_screen_on(BACKLIGHT_WAKE_PROGRAMMATIC);
+    lv_port_sem_take();
+    if (!g_pair_approval_active.load()) {
+        destroy_overlay_locked();
+        g_overlay_root = lv_obj_create(lv_layer_top());
+        lv_obj_set_size(g_overlay_root, 480, 480);
+        lv_obj_center(g_overlay_root);
+        lv_obj_set_style_bg_color(g_overlay_root, lv_color_hex(0x0B0F19), 0);
+        lv_obj_set_style_text_color(g_overlay_root, lv_color_white(), 0);
+        lv_obj_clear_flag(g_overlay_root, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(g_overlay_root, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(g_overlay_root, overlay_dismiss_btn_cb, LV_EVENT_CLICKED, nullptr);
+        g_overlay_timer = lv_timer_create(overlay_ttl_timer_cb, (uint32_t)exp_sec * 1000U, nullptr);
+        lv_obj_t *code = lv_label_create(g_overlay_root);
+        lv_label_set_text_fmt(code, "Pair Cloud AI: %s", code_str);
+        lv_obj_set_style_text_font(code, &lv_font_montserrat_24, 0);
+        lv_obj_align(code, LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_t *image = lv_qrcode_create(g_overlay_root, 240, lv_color_black(), lv_color_white());
+        lv_qrcode_update(image, qr, strlen(qr));
+        lv_obj_align(image, LV_ALIGN_TOP_MID, 0, 48);
+        lv_obj_t *url_label = lv_label_create(g_overlay_root);
+        lv_label_set_text(url_label, pair_url_str);
+        lv_obj_set_width(url_label, 420);
+        lv_label_set_long_mode(url_label, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_align(url_label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(url_label, LV_ALIGN_TOP_MID, 0, 305);
+        g_pair_countdown_label = lv_label_create(g_overlay_root);
+        lv_obj_align(g_pair_countdown_label, LV_ALIGN_BOTTOM_MID, 0, -12);
+        g_pair_countdown_timer = lv_timer_create(pair_countdown_cb, 1000, nullptr);
+        pair_countdown_cb(g_pair_countdown_timer);
+        lock_state(); g_status.overlay_active = true; unlock_state();
+    }
+    lv_port_sem_give();
+#endif
 
     cJSON_AddBoolToObject(res, "ok", true);
     cJSON_AddStringToObject(res, "pairing_code", code_str);
@@ -3827,6 +4906,8 @@ void init() {
     if (g_initialized) return;
     g_initialized = true;
 
+    g_cloud_commit_mutex = xSemaphoreCreateMutex();
+    g_cloud_commit_done = xSemaphoreCreateBinary();
     g_state_mutex = xSemaphoreCreateMutex();
     g_transport_mutex = xSemaphoreCreateMutex();
     g_ask_events = xEventGroupCreate();
@@ -3884,6 +4965,7 @@ void init() {
 
     if (is_active()) {
         g_oc_needs_reconnect.store(true, std::memory_order_relaxed);
+        g_cloud_needs_reconnect.store(true, std::memory_order_relaxed);
         wake_supervisor();
     }
     enqueue_ui_visibility_sync();
