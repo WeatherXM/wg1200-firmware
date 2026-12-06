@@ -477,6 +477,14 @@ RetResult set_meshcore_gw_tx_power_dbm(int8_t v) { s_settings.meshcore_gw_tx_pow
 RetResult set_mqtt_broker_id(MqttBroker::Id id) { s_settings.mqtt_broker_id = id; return RET_OK; }
 MqttBroker::Id get_mqtt_broker_id() { return s_settings.mqtt_broker_id; }
 
+static bool s_tb_open_edition = false;
+bool get_tb_open_edition() { return s_tb_open_edition; }
+RetResult set_tb_open_edition(bool enabled)
+{
+	s_tb_open_edition = enabled;
+	return RET_OK;
+}
+
 bool get_mqtt_disabled() { return is_open_edition() ? s_settings.mqtt_disabled : false; }
 RetResult set_mqtt_disabled(bool disabled)
 {
