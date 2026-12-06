@@ -1,0 +1,29 @@
+menu "WG1200 QEMU virtual LCD target"
+
+    config WXM_QEMU_TARGET
+        bool "QEMU-only WG1200 virtual LCD firmware"
+        default y
+        help
+            Marks this build as the QEMU-only virtual LCD firmware
+            (qemu_ui, PlatformIO env `wg1200_qemu`).
+
+            The symbol is declared ONLY here, in the qemu_ui project. The real
+            firmware project (../platformio.ini, env wg1200_release) does not
+            source this file, so CONFIG_WXM_QEMU_TARGET cannot be enabled there.
+            The firmware also refuses to start outside QEMU (it checks the
+            "QEMU" signature register of Espressif's qemu-system-xtensa).
+
+endmenu
+
+# The production Kconfig files, sourced as-is so the LCD / board options
+# (CONFIG_LCD_EVB_SCREEN_WIDTH, CONFIG_LCD_AVOID_TEAR, CONFIG_LCD_LVGL_DIRECT_MODE,
+# ...) and the WiFi-manager AP defaults shown by the WiFi-config view are the
+# very same symbols main/lv_port.c and main/ui read on the device. The
+# components themselves (bsp, esp32-wifi-manager, esp_secure_cert_mgr) are NOT
+# built here.
+rsource "../../components/bsp/Kconfig.projbuild"
+rsource "../../components/esp32-wifi-manager/Kconfig"
+# main/include/credentials.h (reached through settings.h) needs the
+# esp_ds_data_ctx_t type that esp_secure_cert_read.h only declares with
+# CONFIG_ESP_SECURE_CERT_DS_PERIPHERAL, as in the firmware. Header use only.
+rsource "../../components/esp_secure_cert_mgr_2.2.0_patched/Kconfig"
