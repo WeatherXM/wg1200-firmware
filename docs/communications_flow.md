@@ -1,6 +1,6 @@
-# Gateway Communications Architecture & Flow (WG1200 & WG1400)
+# Gateway Communications Architecture & Flow (WG1200)
 
-This document describes all incoming and outgoing communication channels, protocols, packet types, and execution intervals for the WeatherXM Gateway firmware (WG1200 & WG1400).
+This document describes all incoming and outgoing communication channels, protocols, packet types, and execution intervals for the WeatherXM WG1200 Gateway firmware.
 
 ---
 
@@ -14,13 +14,12 @@ flowchart TB
         REMOTES["Neighbor Remote Stations"]
     end
 
-    subgraph GW ["WeatherXM Gateway (WG1200 / WG1400)"]
+    subgraph GW ["WeatherXM Gateway (WG1200)"]
         RADIO["SX1262 LoRa Transceiver"]
         WS_HANDLER["WsHandler Task"]
         MESH_MOD["MeshTelemetry Module"]
         SUBMIT["Submit Task (MQTT/TLS)"]
         WEB["Local HTTP Web Server (Port 80)"]
-        UART_KISS["KISS UART Protocol (WG1400 nRF52)"]
     end
 
     subgraph Cloud ["Cloud & Network Services"]
@@ -35,9 +34,6 @@ flowchart TB
     RADIO <--> WS_HANDLER
     MESH_MOD -->|"Auxiliary Mesh Beacons (e.g. 869.525 MHz)<br/>OUT: NodeInfo, Position, Telemetry (5-30m)"| RADIO
     REMOTES -->|"Forwarded Observations (LoRa P2P)"| RADIO
-
-    %% Hardware Inter-chip (WG1400)
-    GW -.->|"UART Serial (GPIO 43/44, 115200 bps)<br/>KISS Frames & RSSI/SNR"| UART_KISS
 
     %% Cloud & Web Links
     SUBMIT -->|"MQTT/TLS Telemetry (60s aggregate)<br/>Client Attributes (300s)<br/>OTA / Remote Settings Queries (300s)"| TB
@@ -61,8 +57,7 @@ flowchart TB
 | **ThingsBoard Attributes**      | MQTT over TLS 8883                                      | **OUT**   | `v1/devices/me/attributes`                                                     | Every **300s** (5 min)                                                       | Client attributes: Wi-Fi RSSI, gateway timestamp, packet reception %, station ID, pairing status.                                                                                                         |
 | **ThingsBoard OTA & RS**        | MQTT over TLS 8883                                      | **BIDIR** | `v1/devices/me/attributes/request/1`<br/>`v1/devices/me/attributes/response/+` | Every **300s** (5 min)                                                       | Queries available firmware updates and cloud remote settings configurations.                                                                                                                              |
 | **ThingsBoard RPC / Push**      | MQTT over TLS 8883                                      | **IN**    | `v1/devices/me/rpc/request/+`<br/>`v1/devices/me/attributes`                   | Asynchronous (Server push)                                                   | Cloud-triggered configuration updates or diagnostic requests.                                                                                                                                             |
-| **Local Web Server**            | HTTP / REST (Port 80)                                   | **BIDIR** | `/`, `/status`, `/api/v1/*`                                                    | On-Demand (Local client)                                                     | Web dashboard, manual pairing/scan controls, mesh parameter configuration, manual OTA upload.                                                                                                             |
-| **Coprocessor Link** *(WG1400)* | UART KISS (GPIO 43/44)                                  | **BIDIR** | 115200 bps Serial                                                              | Continuous / Event-Driven                                                    | Exchanging raw LoRa frames, RSSI/SNR metrics, and radio leases with the nRF52 coprocessor.                                                                                                                |
+| **Local Web Server**            | HTTP / REST (Port 80)                                   | **BIDIR** | `/`, `/status`, `/api/v1/*`, `/SKILL.md`, `/llms.txt`                          | On-Demand (Local client)                                                     | Web dashboard, AI & Agents onboarding, 24h history, manual pairing/scan controls, mesh configuration, and manual OTA upload.                                                                             |
 | **NTP Client**                  | SNTP (UDP 123)                                          | **BIDIR** | `pool.ntp.org`                                                                 | Boot & Periodic Drift Sync                                                   | Syncs on-board RTC with global atomic time.                                                                                                                                                               |
 
 ---

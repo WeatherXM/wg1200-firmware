@@ -1,6 +1,6 @@
-# Meshtastic Integration Guide (WG1200 & WG1400)
+# Meshtastic Integration Guide (WG1200)
 
-This document describes the technical implementation, wire format, cryptographic identity, scheduling, and communication flow for Meshtastic beaconing on the WeatherXM Gateway (WG1200 and WG1400).
+This document describes the technical implementation, wire format, cryptographic identity, scheduling, and communication flow for Meshtastic beaconing on the WeatherXM WG1200 Gateway.
 
 ---
 
@@ -14,7 +14,7 @@ flowchart LR
         WS_TX["Proprietary LoRa Uplink (20s)"]
     end
 
-    subgraph Gateway ["WeatherXM Gateway (WG1200 / WG1400)"]
+    subgraph Gateway ["WeatherXM Gateway (WG1200)"]
         RADIO["SX1262 LoRa Radio"]
         WS_HANDLER["WsHandler (Proprietary RX + Downlinks)"]
         LEASE["Radio Lease Manager"]

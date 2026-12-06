@@ -1,7 +1,7 @@
 # WG1200 SD Weather Storage
 
 This document describes the WG1200 SD-card storage behavior implemented by
-`WeatherLogger`. SD persistence is compiled out for `CONFIG_SCREENLESS` targets.
+`WeatherLogger` on the WG1200 gateway.
 
 ## Data lifecycle
 

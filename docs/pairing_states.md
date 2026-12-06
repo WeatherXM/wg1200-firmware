@@ -1,6 +1,6 @@
 # Gateway Pairing Architecture and Lifecycle States
 
-This document formally defines the pairing architecture, operational lifecycle states, state transitions, and fallback behaviors in the WG1200 / WG1400 firmware.
+This document formally defines the pairing architecture, operational lifecycle states, state transitions, and fallback behaviors in the WG1200 firmware.
 
 ---
 
