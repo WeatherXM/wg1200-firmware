@@ -1,0 +1,11 @@
+# PlatformIO / IDF build output (screenshots land in .pio/screenshots/)
+.pio/
+build/
+sdkconfig.wg1200_qemu
+sdkconfig.wg1200_qemu.old
+sdkconfig.old
+dependencies.lock
+managed_components/
+*.bin
+*.png
+*.ppm

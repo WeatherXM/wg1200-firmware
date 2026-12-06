@@ -8,6 +8,7 @@ This repository contains the open source firmware supporting the **WeatherXM WG1
 * **SD Weather History & Aggregation**: [`docs/sd_weather_storage.md`](docs/sd_weather_storage.md)
 * **Pairing Lifecycle & States**: [`docs/pairing_states.md`](docs/pairing_states.md)
 * **WS1300 Pairing Flow**: [`docs/ws1300_pairing_flow.md`](docs/ws1300_pairing_flow.md)
+* **ESP32-S3 QEMU Virtual LCD & Web Console Simulator:** [`qemu_ui/README.md`](qemu_ui/README.md) — run the real WG1200 LVGL 480×480 UI and HTTP Web Console in Espressif's ESP32-S3 QEMU without hardware, and capture headless screenshots (`tools/run_wg1200_qemu_ui.py`).
 * **Release Changelog**: [`CHANGELOG.md`](CHANGELOG.md)
 
 ---
@@ -54,6 +55,43 @@ Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.8
 </p>
 
 </details>
+
+---
+
+## ESP32-S3 QEMU Virtual LCD & Web Console Simulator (No Hardware Required)
+
+You can build and run the real WG1200 LVGL 480×480 TFT UI and HTTP Web Console directly inside Espressif's **`qemu-system-xtensa -M esp32s3`** emulator using the standalone `qemu_ui/` target and `tools/run_wg1200_qemu_ui.py` — no physical gateway, serial port, or flashing required.
+
+### Virtual LCD Screenshots (Rendered in ESP32-S3 QEMU)
+
+| Tiles Tab (Metric) | Detailed Trends Tab | Rewards Tab | Settings Tab |
+| :---: | :---: | :---: | :---: |
+| <a href="docs/images/qemu/tiles.png"><img src="docs/images/qemu/tiles.png" alt="QEMU Tiles Tab" width="210"></a> | <a href="docs/images/qemu/detailed.png"><img src="docs/images/qemu/detailed.png" alt="QEMU Detailed Tab" width="210"></a> | <a href="docs/images/qemu/crypto.png"><img src="docs/images/qemu/crypto.png" alt="QEMU Rewards Tab" width="210"></a> | <a href="docs/images/qemu/settings.png"><img src="docs/images/qemu/settings.png" alt="QEMU Settings Tab" width="210"></a> |
+
+<details>
+<summary><strong>📸 More QEMU Virtual LCD Views (Splash, Imperial Units, Low-Battery Alert, Wi-Fi Setup)</strong></summary>
+<br>
+
+| Boot Splash | Tiles (Imperial) | Low-Battery Alert | Wi-Fi Setup Mode |
+| :---: | :---: | :---: | :---: |
+| <a href="docs/images/qemu/splash.png"><img src="docs/images/qemu/splash.png" alt="QEMU Boot Splash" width="210"></a> | <a href="docs/images/qemu/tiles-imperial.png"><img src="docs/images/qemu/tiles-imperial.png" alt="QEMU Tiles Imperial" width="210"></a> | <a href="docs/images/qemu/alert-lowbat.png"><img src="docs/images/qemu/alert-lowbat.png" alt="QEMU Low Battery Alert" width="210"></a> | <a href="docs/images/qemu/wifi.png"><img src="docs/images/qemu/wifi.png" alt="QEMU Wi-Fi Setup" width="210"></a> |
+
+</details>
+
+### Quick Start
+
+```bash
+# Live 480x480 SDL window + local HTTP Web Console on http://127.0.0.1:18080/
+python3 tools/run_wg1200_qemu_ui.py --web-port 18080
+
+# Headless screenshot capture of all virtual LCD views
+python3 tools/run_wg1200_qemu_ui.py --views all --out /tmp/wg1200-qemu-screens
+
+# List all 23 available LCD views and Web Console views
+python3 tools/run_wg1200_qemu_ui.py --list-views
+```
+
+See [`qemu_ui/README.md`](qemu_ui/README.md) for prerequisites (`qemu-system-xtensa`, PlatformIO ESP-IDF 6.0.1), UART CLI commands, and how `pre_check_config.py` keeps the QEMU LVGL/LCD config locked to `sdkconfig.wg1200_release`.
 
 ---
 
