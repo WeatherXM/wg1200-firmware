@@ -1,57 +1,52 @@
 # WeatherXM Gateway Firmware (WG1200)
 
-This repository contains the open source firmware supporting the **WeatherXM WG1200 (Standard Gateway with LCD)** as well as **Screenless / Solar-powered Gateway** configurations.
+This repository contains the open-source firmware for the **WeatherXM WG1200 Gateway** (D1 & D2 — ESP32-S3 with 480×480 TFT LCD and SX1262 LoRa radio).
 
-* **Custom / Community Firmware Guide:** [`CUSTOM_FIRMWARE.md`](CUSTOM_FIRMWARE.md) — build and customize the Open Edition; for the production-hardware unlock path and unified flasher workflow, see [`docs/community-firmware-unlock.md`](docs/community-firmware-unlock.md).
-* **Community Firmware Unlock Architecture & Rollout:** [`docs/community-firmware-unlock.md`](docs/community-firmware-unlock.md) — the implementation plan for owner unlock, the signed chainloader, and [flasher.weatherxm.com](https://flasher.weatherxm.com) as the firmware control point.
-* **Communications Architecture & Timing Flow**: [`docs/communications_flow.md`](docs/communications_flow.md)
-* **SD Weather History & Aggregation**: [`docs/sd_weather_storage.md`](docs/sd_weather_storage.md)
-* **Pairing Lifecycle & States**: [`docs/pairing_states.md`](docs/pairing_states.md)
-* **WS1300 Pairing Flow**: [`docs/ws1300_pairing_flow.md`](docs/ws1300_pairing_flow.md)
-* **ESP32-S3 QEMU Virtual LCD & Web Console Simulator:** [`qemu_ui/README.md`](qemu_ui/README.md) — run the real WG1200 LVGL 480×480 UI and HTTP Web Console in Espressif's ESP32-S3 QEMU without hardware, and capture headless screenshots (`tools/run_wg1200_qemu_ui.py`).
-* **Release Changelog**: [`CHANGELOG.md`](CHANGELOG.md)
+### Documentation
+* **Custom / Community Firmware Guide:** [`CUSTOM_FIRMWARE.md`](CUSTOM_FIRMWARE.md) — build, customize, and flash Open Edition firmware.
+* **Community Firmware Unlock Plan:** [`docs/community-firmware-unlock.md`](docs/community-firmware-unlock.md) — authenticated owner unlock, signed chainloader, and [flasher.weatherxm.com](https://flasher.weatherxm.com).
+* **ESP32-S3 QEMU Virtual LCD & Web Console Simulator:** [`qemu_ui/README.md`](qemu_ui/README.md) — run the real WG1200 480×480 LVGL UI and `v0.9.1` Web Console in QEMU without hardware (`tools/run_wg1200_qemu_ui.py`).
+* **Communications Architecture & Timing Flow:** [`docs/communications_flow.md`](docs/communications_flow.md)
+* **SD Weather History & Aggregation:** [`docs/sd_weather_storage.md`](docs/sd_weather_storage.md)
+* **Pairing Lifecycle & WS1300 Flow:** [`docs/pairing_states.md`](docs/pairing_states.md) · [`docs/ws1300_pairing_flow.md`](docs/ws1300_pairing_flow.md)
+* **Meshtastic Integration:** [`docs/meshtastic_integration.md`](docs/meshtastic_integration.md)
+* **Release Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
 
 ---
 
 ## Local Web Console & REST API (`http://<gateway-ip>/`)
 
-Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.8.39`) over HTTP with mDNS discovery (`_weatherxm._tcp`), real-time weather charts, microSD history management, bidirectional LCD ↔ Web unit synchronization, Meshtastic / MeshCore mesh configuration, live LoRa packet inspection, and an interactive REST API & `/llms.txt` endpoint for Home Assistant and AI agents.
+Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.9.1`) over HTTP with mDNS discovery (`_weatherxm._tcp`), real-time weather charts, microSD history management, bidirectional LCD ↔ Web unit synchronization, **AI & Agents self-onboarding (OpenClaw, Cloud MCP, Home Assistant, `/SKILL.md`, `/llms.txt`)**, Meshtastic / MeshCore mesh configuration, and live LoRa packet inspection.
 
-### Interactive Slideshow
+### Web Console Tabs (`v0.9.1` — Rendered Live in ESP32-S3 QEMU)
 
-<p align="center">
-  <img src="docs/images/webui_slideshow.svg" alt="WG1200 Local Web Console Slideshow" width="100%">
-</p>
-
-### Web Console Tabs (Click to Open Full Resolution)
-
-| 1. Live Dashboard | 2. 24h History & SD Card | 3. Settings, Mesh & Pairing | 4. Local REST API & `/llms.txt` |
+| 1. Live Dashboard | 2. AI & Agents (OpenClaw / MCP / HA) | 3. 24h History & SD Card | 4. System Settings & OTA |
 | :---: | :---: | :---: | :---: |
-| <a href="docs/images/webui_dashboard.png"><img src="docs/images/webui_dashboard.png" alt="Dashboard Tab" width="220"></a> | <a href="docs/images/webui_history.png"><img src="docs/images/webui_history.png" alt="History & SD Card Tab" width="220"></a> | <a href="docs/images/webui_settings.png"><img src="docs/images/webui_settings.png" alt="Settings & Mesh Tab" width="220"></a> | <a href="docs/images/webui_api_docs.png"><img src="docs/images/webui_api_docs.png" alt="API Docs Tab" width="220"></a> |
-| Real-time link telemetry, latest weather cards, daily rain accumulation, and 15-min live multi-axis trends. | 24-hour 5-min historical trends with hourly prevailing wind ribbon, synchronized crosshairs/zoom, and microSD CSV management + safe eject. | System radio controls, Wi-Fi OTA update, bidirectional Web ↔ LCD display units sync, Meshtastic & MeshCore nodes, station pairing, and live LoRa packet sniffer. | Interactive REST API explorer, one-click command execution, Home Assistant YAML generator, and `/llms.txt` agent reference. |
+| <a href="docs/images/qemu/web_console_home.png"><img src="docs/images/qemu/web_console_home.png" alt="Dashboard Tab (v0.9.1)" width="220"></a> | <a href="docs/images/qemu/web_console_openclaw.png"><img src="docs/images/qemu/web_console_openclaw.png" alt="AI & Agents Tab (v0.9.1)" width="220"></a> | <a href="docs/images/qemu/web_console_history.png"><img src="docs/images/qemu/web_console_history.png" alt="History & SD Card Tab (v0.9.1)" width="220"></a> | <a href="docs/images/qemu/web_console_settings.png"><img src="docs/images/qemu/web_console_settings.png" alt="System Settings Tab (v0.9.1)" width="220"></a> |
+| Real-time link telemetry, latest weather cards, daily rain accumulation, and 15-min live multi-axis trends. | One-click AI agent prompt & `/SKILL.md`, native OpenClaw node, Cloud MCP, and Home Assistant YAML. | 24-hour 5-min historical trends with hourly prevailing wind ribbon and microSD CSV management. | System radio controls, Wi-Fi OTA update, bidirectional Web ↔ LCD display units sync, and mesh settings. |
 
 <details>
-<summary><strong>📸 Expand Full-Page Screenshots Inline</strong></summary>
+<summary><strong>📸 Expand Full-Page Web Console Screenshots (v0.9.1)</strong></summary>
 <br>
 
 #### 1. Dashboard — Live Telemetry & 15-Minute Weather Trends
 <p align="center">
-  <img src="docs/images/webui_dashboard.png" alt="WG1200 Dashboard Tab" width="95%">
+  <img src="docs/images/qemu/web_console_home.png" alt="WG1200 Dashboard Tab (v0.9.1)" width="90%">
 </p>
 
-#### 2. History — 24-Hour Historical Weather Trends, Hourly Wind Ribbon & SD Card Management
+#### 2. AI & Agents — OpenClaw, Cloud MCP, Home Assistant & `/SKILL.md`
 <p align="center">
-  <img src="docs/images/webui_history.png" alt="WG1200 History & SD Card Tab" width="85%">
+  <img src="docs/images/qemu/web_console_openclaw.png" alt="WG1200 AI & Agents Tab (v0.9.1)" width="90%">
 </p>
 
-#### 3. Settings — System Connections, Display Units Sync, Meshtastic / MeshCore & Station Pairing
+#### 3. History — 24-Hour Historical Weather Trends & microSD Management
 <p align="center">
-  <img src="docs/images/webui_settings.png" alt="WG1200 Settings & Mesh Tab" width="75%">
+  <img src="docs/images/qemu/web_console_history.png" alt="WG1200 History Tab (v0.9.1)" width="90%">
 </p>
 
-#### 4. API Docs — Local Gateway HTTP API Reference & `/llms.txt`
+#### 4. System Settings — Connections, OTA, Units Sync & Mesh
 <p align="center">
-  <img src="docs/images/webui_api_docs.png" alt="WG1200 API Docs Tab" width="75%">
+  <img src="docs/images/qemu/web_console_settings.png" alt="WG1200 System Settings Tab (v0.9.1)" width="90%">
 </p>
 
 </details>
@@ -130,29 +125,21 @@ one-way authenticated unlock and signed-chainloader process defined in
 
 ---
 
-## 1. Supported Hardware Architectures
+## 1. Hardware Target
 
-The firmware targets multiple hardware platforms using a single unified codebase:
-
-### WG1200 (Standard Gateway)
-* **MCU**: ESP32-S3 (standard dev kit or custom PCB)
-* **Peripherals**: Direct LCD Display (using LVGL) and SPI-connected SX1262 LoRa module
+### WeatherXM WG1200 Gateway (D1 & D2)
+* **MCU**: ESP32-S3 (16 MB Flash, 8 MB Octal PSRAM)
+* **Display**: 480×480 RGB TFT touch display (LVGL)
+* **Radio**: SPI-connected SX1262 LoRa transceiver (WS1001 & WS1300 weather stations, Meshtastic / MeshCore)
+* **Storage**: microSD card slot (local CSV weather history & diagnostics)
 * **Power**: Mains / USB-C powered (continuous operation)
-
-### WG1200 Screenless / Solar Configuration
-* **MCU**: Seeed Studio XIAO ESP32-S3 or LilyGO T-SIM7000G
-* **Peripherals**: Headless / Screenless, Seeed Studio XIAO nRF52 coprocessor running Meshcore KISS firmware + SX1262 LoRa module
-* **Inter-Chip Communications**: High-speed UART Serial using the KISS protocol over pins D6 (TX) and D7 (RX)
-* **Power**: Solar-powered duty cycling (60-second awake cycle, 5-minute deep sleep)
 
 ---
 
 ## 2. Requirements for Development
 
 1. **VS Code with PlatformIO IDE Extension** (or `pio` command-line tool).
-2. **ESP32-S3 Hardware**:
-   * For **WG1200**: Standard ESP32-S3 board with LCD display and SX1262 SPI module.
-   * For **Screenless**: Seeed Studio XIAO ESP32-S3 connected to a Seeed Studio XIAO nRF52 running meshcore KISS firmware over serial.
+2. **WG1200 Hardware** (ESP32-S3 gateway with TFT LCD and SX1262 LoRa module) — or use the built-in **ESP32-S3 QEMU simulator** (`qemu_ui/`) with zero hardware.
 
 ---
 
@@ -186,9 +173,9 @@ the uploader/backend code for their deployment.
   ```bash
   pio run -e wg1200_debug -t upload
   ```
-* **Screenless / Solar (XIAO ESP32-S3)**:
+* **ESP32-S3 QEMU Simulator** (virtual 480×480 LCD + live Web Console, no hardware required):
   ```bash
-  pio run -e xiao_esp32s3 -t upload
+  python3 tools/run_wg1200_qemu_ui.py --web-port 18080
   ```
 
 ---

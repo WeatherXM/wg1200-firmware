@@ -71,22 +71,7 @@ The gateway runs an embedded HTTP server providing local status and diagnostics:
 
 ---
 
-## 5. Alternative Hardware Targets
-
-In addition to standard WG1200 hardware with LCD displays, the repository supports screenless and solar-powered configurations:
-
-* **Seeed Studio XIAO ESP32-S3** (Screenless / Solar gateway):
-  ```bash
-  pio run -e xiao_esp32s3 -t upload
-  ```
-* **LilyGO T-SIM7000G / SIM7000** (Cellular backup):
-  ```bash
-  pio run -e lilygo_sim7000g_s3_standard -t upload
-  ```
-
----
-
-## 6. Unlocking a Production WG1200 Gateway
+## 5. Unlocking a Production WG1200 Gateway
 
 Production gateways have Secure Boot V2 permanently enabled in eFuse, so they only boot firmware
 signed by WeatherXM. To run Open Edition or your own firmware on one, use

@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "ArduinoJson.h"
 #include "global_events.h"
+#include "esp_attr.h"
 #include <ctype.h>
 #include <string.h>
 #include <time.h>
@@ -14,7 +15,7 @@ namespace PublicApi
 static const char TAG[] = "PubApi";
 
 /** Json document */
-StaticJsonDocument<PUB_API_JSON_DOC_SIZE> _json_doc;
+EXT_RAM_BSS_ATTR StaticJsonDocument<PUB_API_JSON_DOC_SIZE> _json_doc;
 
 /** Mutex object for json doc */
 SemaphoreHandle_t _sem_json_doc;

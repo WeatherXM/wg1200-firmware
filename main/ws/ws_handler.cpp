@@ -504,7 +504,7 @@ static const uint16_t PAIRED_PROBE_WAIT_MAX_SEC = 60;
 static const int PAIRED_FREQ_PROBE_TIMEOUTS = 3;
 static int _paired_miss_streak = 0;
 static PairSource _active_pair_source = PairSource::PAIR_SOURCE_NONE;
-static RecentStation _recent_stations[RECENT_STATIONS_CAPACITY] = {};
+EXT_RAM_BSS_ATTR static RecentStation _recent_stations[RECENT_STATIONS_CAPACITY];
 
 #ifdef CONFIG_SCREENLESS
 void sx126x_rx_cb(uint8_t *raw_packet_buff, uint16_t raw_packet_buff_length, int16_t rssi, int8_t snr );

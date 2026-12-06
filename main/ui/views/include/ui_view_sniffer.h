@@ -63,6 +63,7 @@ class View : public UiTypes::ContainerBase<View>
 	void set_act_tab(uint16_t tab_index);
 	lv_obj_t * get_popups_layer();
 	void set_background_touch(bool flag);
+	void update_ai_button_visibility(bool visible);
 
 	UiViewTiles::View _view_tiles;
 	UiViewDetailed::View _view_detailed;
@@ -85,10 +86,13 @@ class View : public UiTypes::ContainerBase<View>
 	lv_obj_t *_tab_settings;
 
 	lv_obj_t *_layer_popups;
+	lv_obj_t *_btn_ai_quick = nullptr;
 	float _last_dew;
 	char _last_dew_units[8];
 	char _station_radio_info[80] = {};
 };
+
+void sync_ai_button_visibility();
 
 } // namespace UiViewSniffer
 

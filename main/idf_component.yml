@@ -4,3 +4,5 @@ dependencies:
   espressif/mqtt: "~1.1.0"
   espressif/cjson: "^1.7.19"
   joltwallet/littlefs: "~1.22.3"
+  espressif/esp_websocket_client: ">=1.0.0"
+  espressif/libsodium: ">=1.0.20"

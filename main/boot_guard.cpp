@@ -46,19 +46,55 @@ static const char NVS_KEY_RB_POSSIBLE[] = "rb_possible";
 
 static esp_timer_handle_t _healthy_timer = NULL;
 
+static bool is_intentional_controlled_restart(Utils::RestartReason controlled)
+{
+	switch(controlled)
+	{
+		case Utils::RestartReason::CREDENTIAL_PROVISIONING:
+		case Utils::RestartReason::OTA_UPDATE:
+		case Utils::RestartReason::WEB_OTA_UPDATE:
+		case Utils::RestartReason::WIFI_CONFIG_REQUEST:
+		case Utils::RestartReason::WIFI_CONFIG_COMPLETE:
+		case Utils::RestartReason::WIFI_CONFIG_TIMEOUT:
+		case Utils::RestartReason::SETTINGS_CHANGE:
+		case Utils::RestartReason::RECOVERY_EXIT:
+		case Utils::RestartReason::FACTORY_FIRMWARE_RESTORE:
+		case Utils::RestartReason::TEST_MODE_EXIT:
+		case Utils::RestartReason::REMOTE_REBOOT:
+		case Utils::RestartReason::GENERAL:
+			return true;
+		default:
+			return false;
+	}
+}
+
 /******************************************************************************
 * @brief Decide whether the previous boot ended in a crash
 ******************************************************************************/
-static bool is_crash_reset(esp_reset_reason_t reason, bool swd_flag)
+static bool is_crash_reset(esp_reset_reason_t reason, bool swd_flag,
+						   Utils::RestartReason controlled)
 {
 	if(swd_flag)
 	{
 		return true;
 	}
 
+	if(reason == ESP_RST_PANIC)
+	{
+		return true;
+	}
+
+	if(is_intentional_controlled_restart(controlled) &&
+	   (reason == ESP_RST_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_INT_WDT))
+	{
+		ESP_LOGI(TAG,
+				 "Shutdown watchdog reset (%d) occurred during controlled restart (%s); not counting as crash boot.",
+				 (int)reason, Utils::restart_reason_to_str(controlled));
+		return false;
+	}
+
 	switch(reason)
 	{
-		case ESP_RST_PANIC:
 		case ESP_RST_INT_WDT:
 		case ESP_RST_TASK_WDT:
 		case ESP_RST_WDT:
@@ -101,8 +137,14 @@ static bool try_rollback(nvs_handle_t handle, uint8_t crash_cnt, esp_reset_reaso
 	esp_app_desc_t target_desc = {};
 	if(target == NULL || esp_ota_get_partition_description(target, &target_desc) != ESP_OK)
 	{
-		ESP_LOGE(TAG, "Crash loop detected but no valid app in the other OTA slot, cannot roll back.");
-		return false;
+		// Field units that upgraded directly from factory -> ota_0 have an empty ota_1 slot;
+		// fall back to the factory partition (stock v0.6.2 image) if valid.
+		target = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL);
+		if(target == NULL || esp_ota_get_partition_description(target, &target_desc) != ESP_OK)
+		{
+			ESP_LOGE(TAG, "Crash loop detected but no valid app in other OTA or factory slot, cannot roll back.");
+			return false;
+		}
 	}
 
 	ESP_LOGE(TAG, "Crash loop detected (%d crash boots). Rolling back to previous firmware %s at %s.",
@@ -163,13 +205,14 @@ RetResult init()
 	uint8_t prev_crash_cnt = crash_cnt;
 
 	esp_reset_reason_t reason = esp_reset_reason();
+	Utils::RestartReason controlled = Utils::get_boot_diagnostics().controlled_restart_reason;
 
 	if(reason == ESP_RST_POWERON)
 	{
 		// A power cycle breaks the crash chain
 		crash_cnt = 0;
 	}
-	else if(is_crash_reset(reason, swd_flag != 0))
+	else if(is_crash_reset(reason, swd_flag != 0, controlled))
 	{
 		crash_cnt++;
 		ESP_LOGW(TAG, "Crash boot detected (reset reason: %d, soft WD: %d). Consecutive crash boots: %d/%d",

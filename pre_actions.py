@@ -100,20 +100,6 @@ write_file_if_changed("main/include/build_version.h", build_version_content)
 fw_version_content = f'#define APP_VERSION "{full_version}"\n'
 write_file_if_changed("components/esp32-wifi-manager/src/fw_version.h", fw_version_content)
 
-# Ensure open station key headers exist from templates
-import shutil
-ws1300_key_h = "main/ws/supported/ws_1300/include/ws_1300_keys.h"
-ws1300_key_tpl = "main/ws/supported/ws_1300/include/ws_1300_keys.h.template"
-if not os.path.exists(ws1300_key_h) and os.path.exists(ws1300_key_tpl):
-    shutil.copyfile(ws1300_key_tpl, ws1300_key_h)
-    print("--- [Open Keys] Initialized ws_1300_keys.h from template ---")
-
-ws1001_key_h = "main/ws/supported/ws_1001/include/ws_1001_keys.h"
-ws1001_key_tpl = "main/ws/supported/ws_1001/include/ws_1001_keys.h.template"
-if not os.path.exists(ws1001_key_h) and os.path.exists(ws1001_key_tpl):
-    shutil.copyfile(ws1001_key_tpl, ws1001_key_h)
-    print("--- [Open Keys] Initialized ws_1001_keys.h from template ---")
-
 def ensure_espidf_vfs_select_patch():
     try:
         platform = env.PioPlatform()
@@ -145,6 +131,64 @@ def ensure_espidf_vfs_select_patch():
         print(f"--- Warning: Could not check/apply vfs_calls.c patch: {e} ---")
 
 ensure_espidf_vfs_select_patch()
+
+def ensure_ws_client_psram_stack_patch():
+    ws_path = "managed_components/espressif__esp_websocket_client/esp_websocket_client.c"
+    if not os.path.exists(ws_path):
+        return
+    try:
+        with open(ws_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if "CONFIG_SPIRAM_FETCH_INSTRUCTIONS" in content:
+            return
+        updated = content
+        if '#include "esp_heap_caps.h"' not in updated:
+            updated = updated.replace(
+                '#include "freertos/task.h"',
+                '#include "freertos/task.h"\n#include "freertos/idf_additions.h"\n#include "esp_heap_caps.h"',
+                1
+            )
+        updated = updated.replace(
+            "    vTaskDelete(NULL);\n}\n\nesp_err_t esp_websocket_client_start",
+            "    vTaskDeleteWithCaps(NULL);\n}\n\nesp_err_t esp_websocket_client_start",
+            1
+        )
+        new_create = (
+            '#if defined(CONFIG_SPIRAM_FETCH_INSTRUCTIONS) && defined(CONFIG_SPIRAM_RODATA)\n'
+            '    if (xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
+            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
+            '                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE &&\n'
+            '        xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
+            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
+            '                                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) != pdTRUE) {\n'
+            '#else\n'
+            '    if (xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
+            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
+            '                                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) != pdTRUE) {\n'
+            '#endif'
+        )
+        old_patched_create = (
+            '    if (xTaskCreatePinnedToCoreWithCaps(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
+            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id,\n'
+            '                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE &&\n'
+            '        xTaskCreatePinnedToCore(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
+            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id) != pdTRUE) {'
+        )
+        old_orig_create = (
+            '    if (xTaskCreatePinnedToCore(esp_websocket_client_task, client->config->task_name ? client->config->task_name : "websocket_task",\n'
+            '                                client->config->task_stack, client, client->config->task_prio, &client->task_handle, client->config->task_core_id) != pdTRUE) {'
+        )
+        if old_patched_create in updated:
+            updated = updated.replace(old_patched_create, new_create, 1)
+        elif old_orig_create in updated:
+            updated = updated.replace(old_orig_create, new_create, 1)
+        if updated != content:
+            write_file_if_changed(ws_path, updated)
+            print("--- Applied XIP-safe PSRAM stack patch to managed_components/espressif__esp_websocket_client/esp_websocket_client.c ---")
+    except Exception as e:
+        print(f"--- Warning: Could not check/apply esp_websocket_client.c patch: {e} ---")
+
+ensure_ws_client_psram_stack_patch()
 
 def generate_compressed_dashboard():
     import gzip
@@ -259,7 +303,7 @@ def custom_upload_wg1200(source, target, env):
     build_dir = env.subst("$BUILD_DIR")
     progname = env.subst("$PROGNAME")
     project_dir = env.subst("$PROJECT_DIR")
-    repo_dir = project_dir
+    repo_dir = os.path.dirname(project_dir)
     
     # 1. Resolve paths to the signed and unsigned binary
     signed_bin = os.path.join(build_dir, f"{progname}-signed.bin")
@@ -330,7 +374,7 @@ def custom_upload_wg1200(source, target, env):
     os.environ["WXM_OTADATA_OFFSET"] = otadata_offset
 
     # 3. Resolve upload script path
-    upload_script = os.path.normpath(os.path.join(project_dir, "tools", "upload_signed.py"))
+    upload_script = os.path.normpath(os.path.join(project_dir, "..", "tools", "upload_signed.py"))
     
     # 4. Formulate command to run the upload script
     cmd = [

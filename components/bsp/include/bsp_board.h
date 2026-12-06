@@ -471,6 +471,7 @@ esp_err_t bsp_board_power_ctrl(power_module_t module, bool on);
 
 void bsp_spi_lock(void);
 void bsp_spi_unlock(void);
+void bsp_sdcard_invalidate_cs_cache(void);
 void bsp_show_sd_format_alert(const char* title, const char* msg, bool is_error);
 void bsp_hide_sd_format_alert(void);
 
@@ -487,6 +488,7 @@ extern "C" {
 #endif
 static inline void bsp_spi_lock(void) {}
 static inline void bsp_spi_unlock(void) {}
+static inline void bsp_sdcard_invalidate_cs_cache(void) {}
 static inline void bsp_show_sd_format_alert(const char* title, const char* msg, bool is_error) {}
 static inline void bsp_hide_sd_format_alert(void) {}
 #ifdef __cplusplus

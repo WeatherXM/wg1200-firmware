@@ -28,6 +28,9 @@
 #include "ws/include/ws_data.h"
 #include "ws/include/mesh_telemetry.h"
 #include "ws/include/adaptive_publish.h"
+#include "ws/include/ai_appliance.h"
+#include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "ws/supported/ws_1300/include/ws_1300_helpers.h"
 #include "ws/supported/ws_1001/include/ws_1001.h"
 #include "state_sniffer.h"
@@ -124,10 +127,36 @@ struct LoggedPacket {
 };
 
 static constexpr int PACKET_LOG_CAPACITY = 30;
-static LoggedPacket _packet_log[PACKET_LOG_CAPACITY];
+EXT_RAM_BSS_ATTR static LoggedPacket _packet_log[PACKET_LOG_CAPACITY];
 static int _packet_log_head = 0;
 static int _packet_log_count = 0;
 static SemaphoreHandle_t _packet_log_mutex = NULL;
+
+static inline void *psram_prefer_malloc(size_t sz) {
+  void *p = heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) {
+    p = malloc(sz);
+  }
+  return p;
+}
+
+static inline void *psram_prefer_calloc(size_t nmemb, size_t sz) {
+  void *p = heap_caps_calloc(nmemb, sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) {
+    p = calloc(nmemb, sz);
+  }
+  return p;
+}
+
+struct HeapFreeGuard {
+  void *ptr;
+  explicit HeapFreeGuard(void *p) : ptr(p) {}
+  ~HeapFreeGuard() {
+    if (ptr) {
+      free(ptr);
+    }
+  }
+};
 /** Every LoRa frame the radio demodulated since boot, decoded or not.
  * Exposed in /status so "the radio heard nothing" can be told apart from
  * "the UI failed to render what it heard" without a serial cable. */
@@ -208,14 +237,17 @@ void log_tx_packet(const uint8_t *payload, uint16_t len, uint32_t freq_hz,
 }
 
 // Inline gorgeous Glassmorphic Dashboard HTML/CSS/JS
+// Extracted & gzip-compressed at build time by pre_actions.py -> dashboard_html_gz.h
+#ifdef WXM_KEEP_UNCOMPRESSED_DASHBOARD_HTML
 static const char g_dashboard_html[] = R"html(
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WeatherXM Gateway - Diagnostics</title>
+    <title>WeatherXM Gateway - Console</title>
     <link rel="help" type="text/markdown" href="/llms.txt" title="LLM & Agent Documentation">
+    <link rel="alternate" type="text/markdown" href="/SKILL.md" title="Agent Skill Pack (SKILL.md)">
     <link rel="alternate" type="application/json" href="/status" title="Current Status JSON">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/uPlot.min.css">
@@ -234,6 +266,26 @@ static const char g_dashboard_html[] = R"html(
             --text-muted: #8c9cb2;
         }
 
+        @property --fade-start {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 0px;
+        }
+
+        @property --fade-end {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 0px;
+        }
+
+        html {
+            container-type: scroll-state;
+        }
+
+        :target {
+            scroll-margin-top: 3.75rem;
+        }
+
         * {
             box-sizing: border-box;
             margin: 0;
@@ -247,16 +299,556 @@ static const char g_dashboard_html[] = R"html(
                 radial-gradient(at 0% 0%, rgba(0, 210, 255, 0.1) 0px, transparent 50%),
                 radial-gradient(at 100% 100%, rgba(0, 242, 254, 0.08) 0px, transparent 50%);
             color: var(--text-color);
-            min-height: 100vh;
-            padding: 0.6rem 0.8rem;
+            min-height: 100dvh;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* Option 1 Left Sidebar App Shell */
+        .app-shell {
+            display: grid;
+            grid-template-columns: 244px minmax(0, 1fr);
+            min-height: 100dvh;
+            width: 100%;
+        }
+
+        .app-sidebar {
+            position: sticky;
+            inset-block-start: 0;
+            block-size: 100dvh;
+            overflow-y: auto;
+            padding: 1rem 0.8rem;
+            background: rgba(8, 12, 22, 0.94);
+            border-inline-end: 1px solid var(--card-border);
             display: flex;
             flex-direction: column;
+            gap: 1.05rem;
+            scrollbar-width: thin;
+        }
+
+        .sidebar-brand {
+            display: flex;
             align-items: center;
+            gap: 0.65rem;
+            padding: 0.25rem 0.45rem 0.75rem;
+            border-block-end: 1px solid var(--card-border);
+        }
+
+        .sidebar-brand-mark {
+            inline-size: 34px;
+            block-size: 34px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, rgba(0, 210, 255, 0.22), rgba(0, 245, 160, 0.18));
+            border: 1px solid rgba(0, 210, 255, 0.35);
+            display: grid;
+            place-items: center;
+            font-weight: 800;
+            font-size: 0.85rem;
+            color: var(--primary);
+            flex-shrink: 0;
+        }
+
+        .sidebar-brand-title {
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: var(--text-color);
+            line-height: 1.2;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .sidebar-brand-sub {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            margin-block-start: 0.12rem;
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .side-nav-section {
+            display: flex;
+            flex-direction: column;
+            gap: 0.22rem;
+        }
+
+        .side-nav-group-label {
+            font-size: 0.66rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            padding: 0 0.6rem 0.25rem;
+        }
+
+        .side-nav-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+
+        .side-nav-btn,
+        .drawer-nav-btn {
+            inline-size: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding: 0.52rem 0.65rem 0.52rem 0.75rem;
+            border: 1px solid transparent;
+            border-inline-start: 3px solid transparent;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--text-muted);
+            font-family: inherit;
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-align: start;
+            cursor: pointer;
+            transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+        }
+
+        .side-nav-btn:hover:not([aria-current="page"]),
+        .drawer-nav-btn:hover:not([aria-current="page"]) {
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-color);
+        }
+
+        .side-nav-btn[aria-current="page"],
+        .drawer-nav-btn[aria-current="page"] {
+            background: rgba(0, 210, 255, 0.11);
+            color: #ffffff;
+            border-color: rgba(0, 210, 255, 0.22);
+            border-inline-start: 3px solid var(--primary);
+        }
+
+        .side-nav-btn:focus-visible,
+        .drawer-nav-btn:focus-visible,
+        .mobile-menu-btn:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        @media (forced-colors: active) {
+            .side-nav-btn[aria-current="page"],
+            .drawer-nav-btn[aria-current="page"] {
+                border-inline-start-color: Highlight;
+                outline: 1px solid Highlight;
+            }
+        }
+
+        .side-nav-btn-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            min-inline-size: 0;
+        }
+
+        .side-nav-pill {
+            font-size: 0.64rem;
+            font-weight: 700;
+            padding: 0.1rem 0.42rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.07);
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        .sidebar-footer {
+            margin-block-start: auto;
+            padding-block-start: 0.75rem;
+            border-block-start: 1px solid var(--card-border);
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .sidebar-quick-links {
+            display: flex;
+            gap: 0.4rem;
+            padding: 0.2rem 0.45rem 0;
+        }
+
+        .sidebar-quick-link {
+            flex: 1;
+            text-align: center;
+            font-size: 0.7rem;
+            font-weight: 600;
+            font-family: monospace;
+            color: var(--accent-green);
+            text-decoration: none;
+            padding: 0.28rem 0.4rem;
+            border-radius: 6px;
+            background: rgba(0, 245, 160, 0.07);
+            border: 1px solid rgba(0, 245, 160, 0.22);
+        }
+
+        .sidebar-quick-link:hover {
+            background: rgba(0, 245, 160, 0.15);
+        }
+
+        .app-main {
+            min-inline-size: 0;
+            padding: 0.75rem 1.15rem 1.5rem;
+            display: flex;
+            flex-direction: column;
         }
 
         .container {
             width: 100%;
-            max-width: 100%;
+            max-width: 1360px;
+            margin-inline: auto;
+        }
+
+        /* Compact Mobile Top Bar (<900px, single row <12% viewport height) */
+        .mobile-topbar {
+            display: none;
+        }
+
+        /* Off-canvas Modal Navigation Drawer (<dialog>) */
+        .Drawer {
+            --drawer-width: min(20em, 80dvw, 100dvw - 24px);
+            --drawer-backdrop: 0;
+            inset: 0;
+            width: auto;
+            height: auto;
+            max-width: none;
+            max-height: none;
+            margin: 0;
+            padding: 0;
+            background: transparent;
+            border: 0;
+            overflow: visible;
+        }
+
+        .Drawer::backdrop {
+            background: #000;
+            opacity: calc(var(--drawer-backdrop) / 2);
+        }
+
+        .Drawer-scroller {
+            position: relative;
+            display: grid;
+            grid-template-columns: var(--drawer-width) 100%;
+            overflow-x: scroll;
+            overscroll-behavior: none;
+            scrollbar-width: none;
+            scroll-snap-type: x mandatory;
+        }
+
+        .Drawer-scroller::-webkit-scrollbar {
+            display: none;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            .Drawer-scroller {
+                scroll-behavior: smooth;
+            }
+        }
+
+        .Drawer-scroller::after {
+            content: '';
+            scroll-snap-align: end;
+            scroll-initial-target: nearest;
+        }
+
+        .Drawer-sheet {
+            display: flex;
+            flex-direction: column;
+            gap: 0.95rem;
+            height: 100svh;
+            padding: 0.95rem 0.85rem;
+            background: #0c111e;
+            border-inline-end: 1px solid var(--card-border);
+            color: var(--text-color);
+            overflow-y: auto;
+            scroll-snap-align: start;
+            scrollbar-width: none;
+        }
+
+        @supports (animation-timeline: scroll()) {
+            .Drawer {
+                timeline-scope: --drawer-fade;
+                animation: fade-drawer-backdrop linear both;
+                animation-timeline: --drawer-fade;
+            }
+
+            .Drawer-scroller {
+                scroll-timeline: --drawer-fade x;
+            }
+
+            @property --drawer-backdrop {
+                syntax: '<number>';
+                inherits: true;
+                initial-value: 0;
+            }
+
+            @keyframes fade-drawer-backdrop {
+                0% { --drawer-backdrop: 1; }
+                100% { --drawer-backdrop: 0; }
+            }
+        }
+
+        @media (max-width: 899px) {
+            .app-shell {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .app-sidebar {
+                display: none;
+            }
+
+            .mobile-topbar {
+                position: sticky;
+                inset-block-start: 0;
+                z-index: 40;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.6rem;
+                block-size: 3.1rem;
+                max-block-size: 11svh;
+                padding: 0 0.85rem;
+                background: rgba(11, 15, 25, 0.92);
+                backdrop-filter: blur(10px);
+                border-block-end: 1px solid var(--card-border);
+                transition: transform 0.2s ease;
+            }
+
+            @container scroll-state((scrolled: bottom) and (scrollable: top)) {
+                .mobile-topbar {
+                    transform: translateY(-100%);
+                }
+            }
+
+            .mobile-topbar:focus-within {
+                transform: none;
+            }
+
+            .mobile-topbar.is-hidden:not(:focus-within) {
+                transform: translateY(-100%);
+            }
+
+            .app-main {
+                padding: 0.65rem 0.75rem 1.25rem;
+            }
+        }
+
+        .mobile-menu-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--card-border);
+            color: var(--text-color);
+            border-radius: 8px;
+            padding: 0.35rem 0.65rem;
+            font-family: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        /* Native <details> Accordions for Advanced RF/Mesh/Sniffer Panels */
+        details.wxm-disclosure {
+            padding: 0;
+            margin-block-end: 1rem;
+        }
+
+        summary.wxm-disclosure-summary {
+            list-style: none;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.95rem 1.25rem;
+            cursor: pointer;
+            user-select: none;
+            font-size: 0.98rem;
+            font-weight: 700;
+            color: var(--text-color);
+        }
+
+        summary.wxm-disclosure-summary::-webkit-details-marker {
+            display: none;
+        }
+
+        summary.wxm-disclosure-summary:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: -2px;
+            border-radius: 12px;
+        }
+
+        summary.wxm-disclosure-summary::before {
+            content: "";
+            inline-size: 0.95em;
+            block-size: 0.95em;
+            flex-shrink: 0;
+            background-color: var(--primary);
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M3.2 5.5a.75.75 0 0 1 1.06 0L8 9.24l3.74-3.74a.75.75 0 1 1 1.06 1.06l-4.27 4.27a.75.75 0 0 1-1.06 0L3.2 6.56a.75.75 0 0 1 0-1.06Z'/%3E%3C/svg%3E") no-repeat center / contain;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='black' d='M3.2 5.5a.75.75 0 0 1 1.06 0L8 9.24l3.74-3.74a.75.75 0 1 1 1.06 1.06l-4.27 4.27a.75.75 0 0 1-1.06 0L3.2 6.56a.75.75 0 0 1 0-1.06Z'/%3E%3C/svg%3E") no-repeat center / contain;
+            rotate: -90deg;
+        }
+
+        summary.wxm-disclosure-summary:dir(rtl)::before {
+            rotate: 90deg;
+        }
+
+        details.wxm-disclosure[open] > summary.wxm-disclosure-summary::before {
+            rotate: 0deg;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            summary.wxm-disclosure-summary::before {
+                transition: rotate 0.2s ease;
+            }
+        }
+
+        details.wxm-disclosure::details-content {
+            interpolate-size: allow-keywords;
+            overflow: clip;
+            contain: layout;
+        }
+
+        details.wxm-disclosure:not([open])::details-content {
+            block-size: 0;
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            details.wxm-disclosure::details-content {
+                transition: block-size, content-visibility, display;
+                transition-duration: 0.26s;
+                transition-timing-function: ease-in-out;
+                transition-behavior: allow-discrete;
+            }
+        }
+
+        .wxm-disclosure-body {
+            padding: 0 1.25rem 1.25rem;
+            border-block-start: 1px solid var(--card-border);
+            padding-block-start: 1rem;
+        }
+
+        /* Platform Integration Tabs inside AI & Agents */
+        .ai-tablist {
+            display: flex;
+            overflow-x: auto;
+            scrollbar-width: none;
+            scroll-snap-type: inline proximity;
+            scroll-padding-inline: 2.25rem;
+            border-block-end: 1px solid var(--card-border);
+            --fade-size: 2.25rem;
+            --fade-dir: right;
+            --fade-start-pos: 0;
+            --fade-end-pos: 100%;
+            mask:
+                linear-gradient(black, black) no-clip subtract,
+                linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+                linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+            transition: --fade-start 0.2s, --fade-end 0.2s;
+        }
+
+        @supports (animation-timeline: scroll()) {
+            .ai-tablist {
+                animation: reveal-fade-start linear both, hide-fade-end linear both;
+                animation-timeline: scroll(self inline);
+                animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+            }
+
+            @keyframes reveal-fade-start {
+                to { --fade-start: var(--fade-size); }
+            }
+
+            @keyframes hide-fade-end {
+                from { --fade-end: var(--fade-size); }
+            }
+        }
+
+        .ai-tablist::-webkit-scrollbar {
+            display: none;
+        }
+
+        .ai-tablist:dir(rtl) {
+            --fade-dir: left;
+            --fade-start-pos: 100%;
+            --fade-end-pos: 0;
+        }
+
+        .ai-tablist.more-start {
+            --fade-start: var(--fade-size);
+        }
+
+        .ai-tablist.more-end {
+            --fade-end: var(--fade-size);
+        }
+
+        .ai-tablist [role="tab"] {
+            flex: none;
+            scroll-snap-align: start;
+            position: relative;
+            background: transparent;
+            border: 0;
+            padding: 0.65rem 1rem;
+            font-family: inherit;
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            cursor: pointer;
+            white-space: nowrap;
+            transition: color 0.18s ease;
+        }
+
+        .ai-tablist [role="tab"]:hover {
+            color: var(--text-color);
+        }
+
+        .ai-tablist [role="tab"]:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: -2px;
+            border-radius: 6px;
+        }
+
+        .ai-tablist [role="tab"][aria-selected="true"] {
+            color: var(--primary);
+        }
+
+        .ai-tablist [role="tab"][aria-selected="true"]::after {
+            content: "";
+            position: absolute;
+            inset: auto 0 0;
+            border-block-end: 3px solid var(--primary);
+        }
+
+        .ai-tabpanel-inner {
+            padding-block-start: 1rem;
+        }
+
+        /* Miniature 480x480 Square LCD Preview Box */
+        .lcd-preview-frame {
+            aspect-ratio: 1 / 1;
+            inline-size: 100%;
+            max-inline-size: 250px;
+            margin-inline: auto;
+            border-radius: 18px;
+            padding: 12px;
+            background: linear-gradient(145deg, #161b29, #090c14);
+            border: 2px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .lcd-preview-screen {
+            flex: 1;
+            border-radius: 10px;
+            background: radial-gradient(circle at 20% 15%, rgba(0, 210, 255, 0.16), #070a12 75%);
+            border: 1px solid rgba(0, 210, 255, 0.25);
+            padding: 0.75rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            overflow: hidden;
         }
 
         header {
@@ -264,14 +856,16 @@ static const char g_dashboard_html[] = R"html(
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 0.5rem;
-            padding-bottom: 0.3rem;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.75rem;
+            padding-bottom: 0.5rem;
             border-bottom: 1px solid var(--card-border);
         }
 
         header h1 {
             font-weight: 800;
-            font-size: 1.3rem;
+            font-size: 1.25rem;
             background: linear-gradient(135deg, var(--primary), var(--secondary));
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
@@ -1054,10 +1648,6 @@ static const char g_dashboard_html[] = R"html(
 
         /* Responsive CSS for Small Screens / Smartphones */
         @media (max-width: 992px) {
-            body {
-                padding: 1rem 0.75rem;
-            }
-
             header {
                 flex-direction: column;
                 align-items: flex-start;
@@ -1072,6 +1662,10 @@ static const char g_dashboard_html[] = R"html(
             .section-panel {
                 padding: 1.2rem;
                 border-radius: 16px;
+            }
+
+            details.wxm-disclosure.section-panel {
+                padding: 0;
             }
 
             /* Convert table to high-end mobile-friendly cards */
@@ -1195,27 +1789,150 @@ static const char g_dashboard_html[] = R"html(
     </style>
 </head>
 <body>
+    <!-- Mobile Off-Canvas Navigation Drawer (<900px) -->
+    <dialog class="Drawer" id="mobile-nav-drawer" aria-label="Navigation menu">
+        <div class="Drawer-scroller">
+            <div class="Drawer-sheet">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--card-border);">
+                    <div style="min-width: 0;">
+                        <div id="drawer-dev-name" style="font-weight: 700; font-size: 0.9rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">WeatherXM WG1200</div>
+                        <div id="drawer-fw-sub" style="font-size: 0.7rem; color: var(--text-muted);">Local Gateway Console</div>
+                    </div>
+                    <button type="button" id="drawer-close-btn" aria-label="Close menu" autofocus style="background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); color: var(--text-color); border-radius: 8px; padding: 0.3rem 0.6rem; font-size: 0.85rem; cursor: pointer;">✕</button>
+                </div>
+
+                <nav aria-label="Mobile Monitor" class="side-nav-section">
+                    <div class="side-nav-group-label">Monitor</div>
+                    <ul class="side-nav-list">
+                        <li><button type="button" id="m-tab-dashboard" class="drawer-nav-btn" aria-current="page" onclick="switchTab('dashboard'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">🌤️</span><span>Dashboard</span></span></button></li>
+                        <li><button type="button" id="m-tab-history" class="drawer-nav-btn" onclick="switchTab('history'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">📈</span><span>History &amp; SD Logs</span></span></button></li>
+                    </ul>
+                </nav>
+
+                <nav aria-label="Mobile Settings" class="side-nav-section">
+                    <div class="side-nav-group-label">Settings</div>
+                    <ul class="side-nav-list">
+                        <li><button type="button" id="m-tab-station" class="drawer-nav-btn" onclick="switchTab('station'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">📡</span><span>Station Settings</span></span></button></li>
+                        <li><button type="button" id="m-tab-ai" class="drawer-nav-btn" onclick="switchTab('ai'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">🤖</span><span>AI &amp; Agents</span></span></button></li>
+                        <li><button type="button" id="m-tab-system" class="drawer-nav-btn" onclick="switchTab('system'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">⚙️</span><span>System Settings</span></span></button></li>
+                    </ul>
+                </nav>
+
+                <div class="sidebar-footer">
+                    <nav aria-label="Mobile Developer" class="side-nav-section">
+                        <div class="side-nav-group-label">Developer</div>
+                        <ul class="side-nav-list">
+                            <li><button type="button" id="m-tab-docs" class="drawer-nav-btn" onclick="switchTab('docs'); closeMobileDrawer();"><span class="side-nav-btn-label"><span aria-hidden="true">📖</span><span>API Docs</span></span></button></li>
+                        </ul>
+                    </nav>
+                    <div class="sidebar-quick-links">
+                        <a href="/SKILL.md" target="_blank" class="sidebar-quick-link">/SKILL.md</a>
+                        <a href="/llms.txt" target="_blank" class="sidebar-quick-link">/llms.txt</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Compact Single-Row Mobile Top Bar (<900px) -->
+    <div class="mobile-topbar">
+        <button type="button" id="drawer-open-btn" class="mobile-menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="mobile-nav-drawer">
+            <span aria-hidden="true">☰</span>
+            <span>Menu</span>
+        </button>
+        <div style="min-width: 0; text-align: center; flex: 1;">
+            <div id="mobile-page-label" style="font-size: 0.85rem; font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Dashboard</div>
+        </div>
+        <button type="button" onclick="switchTab('ai')" style="background: rgba(0, 245, 160, 0.12); border: 1px solid rgba(0, 245, 160, 0.3); color: #00f5a0; border-radius: 999px; padding: 0.22rem 0.55rem; font-size: 0.7rem; font-weight: 700; font-family: inherit; cursor: pointer;">AI</button>
+    </div>
+
+    <div class="app-shell">
+        <!-- Desktop Persistent Left Sidebar (>=900px) -->
+        <aside class="app-sidebar">
+            <div class="sidebar-brand">
+                <div class="sidebar-brand-mark" aria-hidden="true">WX</div>
+                <div style="min-width: 0; flex: 1;">
+                    <div id="sidebar-dev-name" class="sidebar-brand-title">WeatherXM WG1200</div>
+                    <div class="sidebar-brand-sub">
+                        <span id="sidebar-fw-ver">v0.9.1</span>
+                        <span>&middot;</span>
+                        <span id="sidebar-ip-label" style="font-family: monospace; font-size: 0.67rem;">LAN</span>
+                    </div>
+                </div>
+            </div>
+
+            <nav aria-label="Monitor" class="side-nav-section">
+                <div class="side-nav-group-label">Monitor</div>
+                <ul class="side-nav-list">
+                    <li>
+                        <button type="button" id="tab-dashboard" class="side-nav-btn" aria-current="page" onclick="switchTab('dashboard')">
+                            <span class="side-nav-btn-label"><span aria-hidden="true">🌤️</span><span>Dashboard</span></span>
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" id="tab-history" class="side-nav-btn" onclick="switchTab('history')">
+                            <span class="side-nav-btn-label"><span aria-hidden="true">📈</span><span>History</span></span>
+                        </button>
+                    </li>
+                </ul>
+            </nav>
+
+            <nav aria-label="Settings" class="side-nav-section">
+                <div class="side-nav-group-label">Settings</div>
+                <ul class="side-nav-list">
+                    <li>
+                        <button type="button" id="tab-station" class="side-nav-btn" onclick="switchTab('station')">
+                            <span class="side-nav-btn-label"><span aria-hidden="true">📡</span><span>Station Settings</span></span>
+                            <span id="nav-station-pill" class="side-nav-pill">-</span>
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" id="tab-ai" class="side-nav-btn" onclick="switchTab('ai')">
+                            <span class="side-nav-btn-label"><span aria-hidden="true">🤖</span><span>AI &amp; Agents</span></span>
+                            <span id="nav-ai-pill" class="side-nav-pill" style="background: rgba(0, 245, 160, 0.14); color: #00f5a0;">Ready</span>
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" id="tab-system" class="side-nav-btn" onclick="switchTab('system')">
+                            <span class="side-nav-btn-label"><span aria-hidden="true">⚙️</span><span>System Settings</span></span>
+                        </button>
+                    </li>
+                </ul>
+            </nav>
+
+            <div class="sidebar-footer">
+                <nav aria-label="Developer" class="side-nav-section">
+                    <div class="side-nav-group-label">Developer</div>
+                    <ul class="side-nav-list">
+                        <li>
+                            <button type="button" id="tab-docs" class="side-nav-btn" onclick="switchTab('docs')">
+                                <span class="side-nav-btn-label"><span aria-hidden="true">📖</span><span>API Docs</span></span>
+                            </button>
+                        </li>
+                    </ul>
+                </nav>
+                <div class="sidebar-quick-links">
+                    <a href="/SKILL.md" target="_blank" class="sidebar-quick-link" title="Open dynamic Agent Skill Pack">/SKILL.md</a>
+                    <a href="/llms.txt" target="_blank" class="sidebar-quick-link" title="Open LLM API Reference">/llms.txt</a>
+                </div>
+            </div>
+        </aside>
+
+        <main class="app-main">
     <div class="container">
         <header>
             <div>
                 <h1>Unknown Device Name</h1>
-                <p style="color: var(--text-muted); font-size: 0.9rem;">WeatherXM Gateway WG1200 - Web Console <span id="fw-version" style="opacity: 0.7; font-weight: 400; margin-left: 0.5rem; border-left: 1px solid var(--card-border); padding-left: 0.5rem;">v-</span></p>
+                <p style="color: var(--text-muted); font-size: 0.88rem;">WeatherXM Gateway WG1200 - Web Console <span id="fw-version" style="opacity: 0.7; font-weight: 400; margin-left: 0.5rem; border-left: 1px solid var(--card-border); padding-left: 0.5rem;">v-</span></p>
             </div>
             <div style="display: flex; gap: 0.5rem; align-items: center;">
-                <button onclick="openAiPromptModal()" style="background: rgba(0, 245, 160, 0.12); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.3); padding: 0.25rem 0.65rem; border-radius: 20px; font-size: 0.75rem; font-weight: 600; display: flex; align-items: center; gap: 0.35rem; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.background='rgba(0,245,160,0.22)'" onmouseout="this.style.background='rgba(0,245,160,0.12)'" title="Generate AI prompts & Home Assistant configuration">
-                    <span>🤖</span> AI / Home Assistant
+                <button type="button" onclick="switchTab('ai')" style="background: rgba(0, 245, 160, 0.12); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.3); padding: 0.28rem 0.72rem; border-radius: 20px; font-size: 0.75rem; font-weight: 600; display: flex; align-items: center; gap: 0.35rem; cursor: pointer; font-family: inherit; transition: all 0.2s;" onmouseover="this.style.background='rgba(0,245,160,0.22)'" onmouseout="this.style.background='rgba(0,245,160,0.12)'" title="Open AI &amp; Agents onboarding, OpenClaw, MCP, and Home Assistant setup">
+                    <span aria-hidden="true">🤖</span> Connect AI / OpenClaw &rarr;
                 </button>
                 <div id="badge-sniffing" class="badge-sniffing" style="display: none;">Sniffer Active</div>
                 <div id="badge-live" class="badge-live state-healthy" style="display: none;" title="System Normal"></div>
             </div>
         </header>
-
-        <nav class="nav-bar">
-            <button id="tab-dashboard" class="nav-item active" onclick="switchTab('dashboard')">Dashboard</button>
-            <button id="tab-history" class="nav-item" onclick="switchTab('history')">History</button>
-            <button id="tab-settings" class="nav-item" onclick="switchTab('settings')">Settings</button>
-            <button id="tab-docs" class="nav-item" onclick="switchTab('docs')">API Docs</button>
-        </nav>
 
         <!-- Global Unusable SD Card Warning Banner -->
         <div id="sd-unusable-banner" style="display: none; margin-bottom: 1.25rem; padding: 0.85rem 1.1rem; border-radius: 12px; background: rgba(255, 65, 108, 0.1); border: 1px solid rgba(255, 65, 108, 0.35); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem;">
@@ -1247,8 +1964,19 @@ static const char g_dashboard_html[] = R"html(
             </div>
         </div>
 
-        <!-- Dashboard View -->
-        <div id="page-dashboard" class="page-content">
+        <!-- Dashboard View (Home) -->
+        <div id="page-dashboard" class="page-content" style="display: block;">
+            <!-- Contextual First-Run Pairing Banner (shown only when unpaired) -->
+            <div id="unpaired-dashboard-callout" style="display: none; margin-bottom: 0.85rem; padding: 0.75rem 1rem; border-radius: 12px; background: rgba(187, 134, 252, 0.1); border: 1px solid rgba(187, 134, 252, 0.35); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+                <div style="display: flex; align-items: center; gap: 0.6rem;">
+                    <span aria-hidden="true" style="font-size: 1.1rem;">📡</span>
+                    <div>
+                        <div style="font-weight: 700; font-size: 0.84rem; color: #e2c6ff;">No Weather Station Paired Yet</div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Open Station Settings to scan and pair your nearby WS1001 or WS1300 weather station.</div>
+                    </div>
+                </div>
+                <button type="button" onclick="switchTab('station')" style="background: rgba(187, 134, 252, 0.2); border: 1px solid #bb86fc; color: #e2c6ff; font-weight: 700; font-size: 0.75rem; padding: 0.38rem 0.85rem; border-radius: 8px; cursor: pointer; font-family: inherit;">Open Station Settings &rarr;</button>
+            </div>
             <div class="grid-stats">
                 <div class="card-stat">
                     <h3>Wi-Fi</h3>
@@ -1338,851 +2066,8 @@ static const char g_dashboard_html[] = R"html(
             </div>
         </div>
 
-        <!-- Settings View -->
-        <div id="page-settings" class="page-content" style="display: none;">
-            <!-- Row 1: System Connections (Left) & Wi-Fi OTA Firmware Update / Security (Right) -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; align-items: start;">
-                <!-- General Controls Card -->
-                <div class="section-panel" style="margin: 0; padding: 1.5rem;">
-                    <h2 style="font-size: 1.2rem; margin-bottom: 0.5rem; border-bottom: none; padding-bottom: 0;">System Connections</h2>
-                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Configure real-time transceiver radios and background network services.</p>
-                    
-                    <!-- Wi-Fi Control -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.75rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">Wi-Fi Radio</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);">Enable/Disable local network transceiver</div>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="wifi-toggle-btn" checked onchange="toggleWifiRadio(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-
-                    <!-- MQTT Control (WeatherXM Cloud) -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.75rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">WeatherXM Cloud</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);" id="mqtt-toggle-desc">Enable/Disable the upload of weather data to WeatherXM cloud infrastructure</div>
-                        </div>
-                        <label class="switch" id="mqtt-switch-label">
-                            <input type="checkbox" id="mqtt-toggle-btn" onchange="toggleMqttBtn(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-
-                    <!-- WeatherXM LoRa P2P Station Link Control -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.75rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">WeatherXM LoRa P2P Station Link</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);">Enable/Disable local weather station data communications via LoRa P2P protocol</div>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="wxm-p2p-toggle-btn" checked onchange="toggleWxmP2P(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-
-                    <!-- Station TX Power Control (Tri-state: Low / Auto / High) -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; gap: 1rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem;">Station LoRa TX Power</div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);">Auto adapts power based on gateway distance / link quality; Low (2 dBm) for workbench; High (22 dBm) for max range, Auto for adapting to minimum power with no packet loss.</div>
-                        </div>
-                        <div class="tri-pwr-group" id="sta-tx-pwr-group">
-                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-low" onclick="setStationPowerMode('low')">Low</button>
-                            <button type="button" class="tri-pwr-btn active" id="sta-pwr-btn-auto" onclick="setStationPowerMode('auto')">Auto</button>
-                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-high" onclick="setStationPowerMode('high')">High</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Wi-Fi OTA Firmware Update Card & Security -->
-                <div class="section-panel" style="margin: 0; padding: 1.5rem;">
-                    <h2 style="font-size: 1.2rem; margin-bottom: 0.35rem; border-bottom: none; padding-bottom: 0;">Wi-Fi OTA Firmware Update</h2>
-                    <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.75rem;">Upload a firmware binary file (`.bin`) to upgrade the gateway.</p>
-                    <div class="upload-area" id="drop-zone" style="padding: 0.6rem 0.85rem; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
-                        <div style="text-align: left;">
-                            <div style="font-weight: 600; font-size: 0.82rem;">Drag &amp; Drop binary here</div>
-                            <div style="font-size: 0.7rem; color: var(--text-muted);">or click to browse (.bin)</div>
-                        </div>
-                        <input type="file" id="ota-file" accept=".bin">
-                        <button class="upload-btn" style="font-size: 0.72rem; padding: 0.3rem 0.75rem; border-radius: 6px; white-space: nowrap; pointer-events: none;">Select BIN</button>
-                    </div>
-                    <div class="progress-bar-container" id="progress-container" style="margin-top: 0.5rem;">
-                        <div class="progress-bar" id="progress-fill"></div>
-                    </div>
-                    <div id="ota-status" style="font-size: 0.72rem; margin-top: 0.25rem;">Ready</div>
-
-                    <!-- Display Units (Synchronized with LCD Screen) -->
-                    <div style="margin-top: 1.05rem; padding-top: 0.9rem; border-top: 1px solid rgba(255,255,255,0.08);">
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem;">
-                            <h3 style="font-size: 0.95rem; margin: 0; display: flex; align-items: center; gap: 0.45rem;">
-                                Display Units
-                                <span class="badge-slot" style="background: rgba(0, 210, 255, 0.14); color: #00d2ff; font-size: 0.62rem; padding: 0.12rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase; margin-bottom: 0;">Web &amp; LCD Sync</span>
-                            </h3>
-                            <span id="unit-sync-status" style="font-size: 0.7rem; color: var(--text-muted);">Synced with LCD</span>
-                        </div>
-                        <p style="color: var(--text-muted); font-size: 0.74rem; margin-top: 0; margin-bottom: 0.65rem;">Changes apply immediately to both the Web UI (cards &amp; charts) and the gateway LCD screen.</p>
-                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-temp-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Temperature</label>
-                                <select id="unit-temp-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="0">°C (Celsius)</option>
-                                    <option value="1">°F (Fahrenheit)</option>
-                                </select>
-                            </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-wind-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Wind Speed</label>
-                                <select id="unit-wind-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="0">m/s</option>
-                                    <option value="1">km/h</option>
-                                    <option value="2">mph</option>
-                                    <option value="3">ft/s</option>
-                                    <option value="4">bft</option>
-                                    <option value="5">kn</option>
-                                </select>
-                            </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-precip-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Precipitation</label>
-                                <select id="unit-precip-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="0">mm</option>
-                                    <option value="1">in</option>
-                                </select>
-                            </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
-                                <label for="unit-press-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Pressure</label>
-                                <select id="unit-press-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="0">hPa</option>
-                                    <option value="1">mmHg</option>
-                                    <option value="2">inHg</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Local API Security (Disabled / Coming Soon) -->
-                    <div style="margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.06); opacity: 0.5;">
-                        <h3 style="font-size: 0.9rem; margin-top: 0; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.4rem;">
-                            Local API Security
-                            <span class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.62rem; padding: 0.1rem 0.35rem; border-radius: 4px; font-weight: 700; text-transform: uppercase; margin-bottom: 0;">Coming Soon</span>
-                        </h3>
-                        <p style="color: var(--text-muted); font-size: 0.72rem; margin-bottom: 0.6rem;">Configure access control for local endpoints and Web Console.</p>
-                        
-                        <!-- Toggle -->
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.45rem 0.65rem; background: rgba(255,255,255,0.01); border: 1px solid rgba(255,255,255,0.03); border-radius: 8px; margin-bottom: 0.5rem; opacity: 0.5;">
-                            <div>
-                                <div style="font-weight: 600; font-size: 0.8rem; color: rgba(255,255,255,0.7);">Local HTTP API Password</div>
-                                <div style="font-size: 0.68rem; color: var(--text-muted);">Require credentials to authenticate requests</div>
-                            </div>
-                            <label class="switch" style="cursor: not-allowed; margin-left: auto;">
-                                <input type="checkbox" id="local-auth-toggle-btn" disabled style="cursor: not-allowed;">
-                                <span class="slider round" style="background-color: rgba(255,255,255,0.1);"></span>
-                            </label>
-                        </div>
-                        
-                        <!-- Password Input -->
-                        <div style="opacity: 0.5;">
-                            <label style="display: block; font-size: 0.72rem; font-weight: 600; color: rgba(255,255,255,0.7); margin-bottom: 0.25rem;">Define Password</label>
-                            <div style="position: relative; display: flex; align-items: center; width: 100%;">
-                                <input type="password" id="api-passwd-input" value="mypassword123" disabled style="background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; color: rgba(255,255,255,0.4); padding: 0.35rem 2.2rem 0.35rem 0.65rem; font-size: 0.75rem; width: 100%; box-sizing: border-box; cursor: not-allowed;">
-                                <button type="button" disabled style="position: absolute; right: 0.65rem; background: none; border: none; padding: 0; color: rgba(255,255,255,0.3); cursor: not-allowed; display: flex; align-items: center; justify-content: center; width: auto;" onclick="togglePasswordVisibility()">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" class="bi bi-eye" viewBox="0 0 16 16" style="pointer-events: none;">
-                                        <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/>
-                                        <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/>
-                                    </svg>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Row 2: Meshtastic Network (Left) & MeshCore Network (Right) -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; align-items: start;">
-                <!-- Meshtastic Network Panel (Left) -->
-                <div id="meshtastic-panel" class="section-panel" style="margin: 0; padding: 1rem 1.5rem; transition: padding 0.2s ease;">
-                    <div id="meshtastic-header" onclick="toggleMeshtasticPanelManual()" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0; cursor: pointer; user-select: none;">
-                        <h2 style="font-size: 1.2rem; margin: 0; border-bottom: none; padding-bottom: 0; display: flex; align-items: center; gap: 0.5rem;">
-                            Meshtastic Network
-                            <span class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
-                        </h2>
-                        <div style="display: flex; align-items: center; gap: 0.5rem;">
-                            <span id="meshtastic-header-badge" class="badge-slot" style="background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.72rem; padding: 0.2rem 0.5rem; border-radius: 6px;">Disabled</span>
-                            <span id="meshtastic-chevron" style="font-size: 0.85rem; color: var(--text-muted); transition: transform 0.2s ease; display: inline-block; padding: 0.2rem 0.4rem; transform: rotate(-90deg);">▼</span>
-                        </div>
-                    </div>
-                    <div id="meshtastic-content" style="display: none; margin-top: 1rem;">
-                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Broadcast open weather telemetry and node metrics across the Meshtastic mesh.</p>
-
-                    <!-- Meshtastic RF & Modulation Presets Box -->
-                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
-                        <div style="font-size: 0.8rem; font-weight: 600; color: #00d2ff; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between;">
-                            <span>Radio &amp; Modulation Presets</span>
-                            <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: none; font-weight: 400;">Gateway &amp; Station</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
-                            <div style="font-size: 0.8rem; color: var(--text-muted);">Region &amp; Preset</div>
-                            <div style="display: flex; align-items: center; gap: 0.4rem;">
-                                <select id="meshtastic-gw-region" onchange="setRegion(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="868">EU 868 MHz</option>
-                                    <option value="915">US 915 MHz</option>
-                                    <option value="923">AS 923 MHz</option>
-                                    <option value="916">AU 915 MHz</option>
-                                    <option value="865">IN 865 MHz</option>
-                                </select>
-                                <select id="meshtastic-preset" onchange="onMeshtasticPresetChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="0">LongFast</option>
-                                    <option value="1">LongSlow</option>
-                                    <option value="2">MediumFast</option>
-                                    <option value="3">MediumSlow</option>
-                                    <option value="4">ShortFast</option>
-                                    <option value="5">ShortSlow</option>
-                                    <option value="6">LongModerate</option>
-                                    <option value="7">ShortTurbo</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <!-- Custom RF Mode Toggle & Parameters -->
-                        <div style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.7rem;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
-                                <div style="font-size: 0.75rem; font-weight: 600; color: #00d2ff;">Custom RF Parameters</div>
-                                <label style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: var(--text-muted); cursor: pointer;">
-                                    <span>Custom RF</span>
-                                    <input type="checkbox" id="meshtastic-custom-toggle" onchange="toggleMeshtasticCustomMode(this.checked)" style="accent-color: #00d2ff; cursor: pointer;">
-                                </label>
-                            </div>
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.75rem;">
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Freq (Hz)</label>
-                                    <input type="number" id="mesh-custom-freq" placeholder="e.g. 869525000" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Bandwidth</label>
-                                    <select id="mesh-custom-bw" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                        <option value="62">62.5 kHz</option>
-                                        <option value="125">125 kHz</option>
-                                        <option value="250" selected>250 kHz</option>
-                                        <option value="500">500 kHz</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Spreading Factor</label>
-                                    <select id="mesh-custom-sf" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                        <option value="7">SF7</option>
-                                        <option value="8">SF8</option>
-                                        <option value="9">SF9</option>
-                                        <option value="10">SF10</option>
-                                        <option value="11" selected>SF11</option>
-                                        <option value="12">SF12</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Coding Rate</label>
-                                    <select id="mesh-custom-cr" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                        <option value="5" selected>4/5</option>
-                                        <option value="6">4/6</option>
-                                        <option value="7">4/7</option>
-                                        <option value="8">4/8</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">TX Power (dBm)</label>
-                                    <input type="number" id="mesh-custom-tx-pwr" min="2" max="22" placeholder="2..22 dBm" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                </div>
-                                <div style="display: flex; align-items: flex-end;">
-                                    <button id="mesh-save-rf-btn" onclick="saveMeshtasticCustomRf()" disabled style="width: 100%; background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.3rem 0.5rem; border-radius: 4px; cursor: pointer; opacity: 0.5;">Save RF</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
-                            <div style="font-size: 0.8rem; color: var(--text-muted);">Hop limit</div>
-                            <select id="meshtastic-hop-limit" onchange="setMeshtasticHopLimit(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                <option value="1">1 hop</option>
-                                <option value="2">2 hops</option>
-                                <option value="3" selected>3 hops (default)</option>
-                                <option value="4">4 hops</option>
-                                <option value="5">5 hops</option>
-                            </select>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
-                            <div>
-                                <div style="font-weight: 600; font-size: 0.8rem;">High TX Power (22 dBm EU / 14 dBm other)</div>
-                                <div style="font-size: 0.72rem; color: var(--text-muted);">Enable maximum regulatory power for this region</div>
-                            </div>
-                            <label class="switch">
-                                <input type="checkbox" id="meshtastic-pwr-toggle-btn" onchange="setMeshtasticPower(this.checked)">
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <!-- Gateway Meshtastic Sub-Card -->
-                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <div>
-                                <div style="font-weight: 600; font-size: 0.9rem;">Gateway as Meshtastic Node</div>
-                                <div style="font-size: 0.75rem; color: var(--text-muted);">Broadcast gateway weather telemetry across the mesh</div>
-                            </div>
-                            <label class="switch">
-                                <input type="checkbox" id="meshtastic-toggle-btn" onchange="toggleMeshtastic(this.checked)">
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-
-                        <div id="meshtastic-detail" style="display: none; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">Gateway Broadcast interval</div>
-                                <select id="meshtastic-interval" onchange="setMeshtasticInterval(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-
-                                    <option value="300">5 minutes</option>
-                                    <option value="600">10 minutes</option>
-                                    <option value="900">15 minutes</option>
-                                    <option value="1800">30 minutes</option>
-                                    <option value="3600" selected>60 minutes (1 hour - Recommended)</option>
-                                </select>
-                            </div>
-
-                            <div id="mesh-interval-flood-warning" style="display: none; margin-top: -0.2rem; margin-bottom: 0.7rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
-                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
-                                    <span>⚠️</span>
-                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
-                                </div>
-                                <div style="color: #e0e0e0; font-size: 0.71rem;">
-                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
-                                </div>
-                            </div>
-
-                            <div id="mesh-schedule-note" style="font-size: 0.7rem; color: var(--text-muted); line-height: 1.45; background: rgba(255,193,7,0.06); border-left: 2px solid rgba(255,193,7,0.55); border-radius: 4px; padding: 0.4rem 0.55rem; margin: -0.1rem 0 0.7rem;">
-                                Schedule: Environment 1&times;I &middot; NodeInfo 2&times;I &middot; Device 3&times;I &middot; Position 6&times;I. Transmits during safe radio windows.
-                            </div>
-
-                            <!-- Node Name input fields & custom toggle -->
-                            <div style="margin-bottom: 0.7rem; background: rgba(0,0,0,0.15); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem 0.65rem;">
-                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem;">
-                                    <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 600;">Node Identity</span>
-                                    <label style="display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--text-muted); cursor: pointer; user-select: none;">
-                                        <input type="checkbox" id="mesh-custom-name-chk" onchange="toggleMeshtasticCustomName(this.checked)" style="cursor: pointer;">
-                                        <span>Custom</span>
-                                    </label>
-                                </div>
-                                <div style="display: flex; align-items: center; gap: 0.4rem;">
-                                    <input type="text" id="mesh-custom-long-name" maxlength="23" placeholder="WeatherXM WG1200 XXXX" disabled style="flex: 1; min-width: 0; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7;" title="Meshtastic Long Name (max 23 bytes)">
-                                    <input type="text" id="mesh-custom-short-name" maxlength="4" placeholder="GXXX" disabled style="width: 55px; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #bb86fc; font-weight: 600; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7; text-align: center;" title="Meshtastic Short Name (max 4 bytes)">
-                                    <button id="mesh-save-name-btn" onclick="saveMeshtasticCustomName()" disabled style="background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.32rem 0.6rem; border-radius: 6px; cursor: pointer; opacity: 0.5; white-space: nowrap;">Save</button>
-                                </div>
-                            </div>
-
-                            <div style="font-size: 0.72rem; color: var(--text-muted); line-height: 1.6; font-family: monospace; background: rgba(0,0,0,0.25); border-radius: 8px; padding: 0.5rem 0.65rem; margin-bottom: 0.7rem;">
-                                <div>Node&nbsp;&nbsp;&nbsp;<span id="mesh-node-id" style="color: #00d2ff;">-</span> <span id="mesh-node-num" style="color: var(--text-muted);"></span></div>
-                                <div>Radio&nbsp;&nbsp;<span id="mesh-freq" style="color: #00d2ff;">-</span> &middot; LongFast &middot; hop limit <span id="mesh-hop-limit">3</span></div>
-                                <div>Sent&nbsp;&nbsp;&nbsp;<span id="mesh-sent-count" style="color: #00d2ff;">0</span> packets &middot; last <span id="mesh-last-sent" style="color: #00d2ff;">never</span></div>
-                            </div>
-
-                            <div style="display: flex; align-items: center; gap: 0.6rem;">
-                                <button onclick="meshtasticSendNow()" style="background: rgba(0, 210, 255, 0.15); border: 1px solid rgba(0, 210, 255, 0.3); color: #00d2ff; font-weight: 600; font-size: 0.75rem; padding: 0.35rem 0.8rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Broadcast now</button>
-                                <span id="mesh-send-status" style="font-size: 0.72rem; color: var(--text-muted);"></span>
-                            </div>
-
-                            <div id="mesh-region-warning" style="display: none; margin-top: 0.7rem; font-size: 0.72rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.2); border-radius: 8px; padding: 0.5rem 0.65rem;">
-                                No Meshtastic frequency is defined for this region.
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Station Meshtastic Sub-Card (WS1300 v15+) -->
-                    <div id="sta-meshtastic-card" style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <div>
-                                <div style="font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem;">
-                                    Station as Meshtastic Node
-                                    <span id="sta-mesh-badge" class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
-                                </div>
-                                <div style="font-size: 0.75rem; color: var(--text-muted);">WS1300 will broadcast open Meshtastic telemetry using the active gateway radio configuration.</div>
-                            </div>
-                        </div>
-
-                        <div id="sta-mesh-detail" style="margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem;">
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">Station Broadcast interval</div>
-                                <span id="sta-mesh-current-val" style="font-size: 0.78rem; font-weight: 600; color: #fff; background: rgba(255,255,255,0.06); padding: 0.2rem 0.6rem; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1);">Off</span>
-                            </div>
-                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-top: 0.65rem;">
-                                <select id="sta-mesh-target-interval" onchange="onStationMeshtasticIntervalChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="0">Off</option>
-                                    <option value="5">5 minutes</option>
-                                    <option value="10">10 minutes</option>
-                                    <option value="15">15 minutes</option>
-                                    <option value="30">30 minutes</option>
-                                    <option value="60" selected>60 minutes (1 hour - Recommended)</option>
-                                </select>
-                                <label style="display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.75rem; color: #eee; cursor: pointer; user-select: none;">
-                                    <input type="checkbox" id="sta-mesh-send-checkbox" onchange="toggleStationMeshtasticQueue(this.checked)" style="accent-color: #00d2ff; width: 14px; height: 14px; cursor: pointer; margin: 0;">
-                                    <span>Send at next station communication</span>
-                                </label>
-                                <span id="sta-mesh-command-status" style="font-size: 0.72rem;"></span>
-                            </div>
-                            <div id="sta-mesh-interval-flood-warning" style="display: none; margin-top: 0.6rem; margin-bottom: 0.5rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
-                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
-                                    <span>⚠️</span>
-                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
-                                </div>
-                                <div style="color: #e0e0e0; font-size: 0.71rem;">
-                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
-                                </div>
-                            </div>
-                            <div style="margin-top: 0.5rem; font-size: 0.72rem; color: var(--text-muted);">
-                                Configures Meshtastic broadcasts on the paired WS1300. Sent during the downlink window.
-                            </div>
-                        </div>
-                    </div>
-                    </div>
-                </div>
-
-                <!-- MeshCore Network Panel (Right) -->
-                <div id="meshcore-panel" class="section-panel" style="margin: 0; padding: 1rem 1.5rem; transition: padding 0.2s ease;">
-                    <div id="meshcore-header" onclick="toggleMeshcorePanelManual()" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0; cursor: pointer; user-select: none;">
-                        <h2 style="font-size: 1.2rem; margin: 0; border-bottom: none; padding-bottom: 0; display: flex; align-items: center; gap: 0.5rem;">
-                            MeshCore Network
-                            <span class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
-                        </h2>
-                        <div style="display: flex; align-items: center; gap: 0.5rem;">
-                            <span id="meshcore-header-badge" class="badge-slot" style="background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.72rem; padding: 0.2rem 0.5rem; border-radius: 6px;">Disabled</span>
-                            <span id="meshcore-chevron" style="font-size: 0.85rem; color: var(--text-muted); transition: transform 0.2s ease; display: inline-block; padding: 0.2rem 0.4rem; transform: rotate(-90deg);">▼</span>
-                        </div>
-                    </div>
-                    <div id="meshcore-content" style="display: none; margin-top: 1rem;">
-                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Broadcast encrypted weather telemetry and node records across the MeshCore mesh.</p>
-
-                    <!-- MeshCore RF & Modulation Presets Box -->
-                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
-                        <div style="font-size: 0.8rem; font-weight: 600; color: #00d2ff; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between;">
-                            <span>Radio &amp; Modulation Presets</span>
-                            <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: none; font-weight: 400;">Gateway &amp; Station</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
-                            <div style="font-size: 0.8rem; color: var(--text-muted);">Region &amp; RF Profile</div>
-                            <div style="display: flex; align-items: center; gap: 0.4rem;">
-                                <select id="meshcore-gw-region" onchange="setRegion(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="868">EU 868 MHz</option>
-                                    <option value="915">US 915 MHz</option>
-                                    <option value="923">AS 923 MHz</option>
-                                    <option value="916">AU 915 MHz</option>
-                                    <option value="865">IN 865 MHz</option>
-                                </select>
-                                <select id="meshcore-gw-profile" onchange="onMeshcoreProfileChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="4">4: EU/UK Narrow (SF8 / 62.5kHz / CR4/8) [EU Std]</option>
-                                    <option value="0">0: Long Range (SF10 / 250kHz)</option>
-                                    <option value="1">1: Medium (SF8 / 250kHz)</option>
-                                    <option value="2">2: Narrow Extreme (SF11 / 125kHz)</option>
-                                    <option value="3">3: Fast (SF7 / 250kHz)</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <!-- Custom RF Mode Toggle & Parameters -->
-                        <div style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.7rem;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
-                                <div style="font-size: 0.75rem; font-weight: 600; color: #00d2ff;">Custom RF Parameters</div>
-                                <label style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: var(--text-muted); cursor: pointer;">
-                                    <span>Custom RF</span>
-                                    <input type="checkbox" id="meshcore-custom-toggle" onchange="toggleMeshcoreCustomMode(this.checked)" style="accent-color: #00d2ff; cursor: pointer;">
-                                </label>
-                            </div>
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.75rem;">
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Freq (Hz)</label>
-                                    <input type="number" id="meshcore-gw-custom-freq" placeholder="e.g. 869618000" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Bandwidth</label>
-                                    <select id="meshcore-gw-custom-bw" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                        <option value="62" selected>62.5 kHz</option>
-                                        <option value="125">125 kHz</option>
-                                        <option value="250">250 kHz</option>
-                                        <option value="500">500 kHz</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Spreading Factor</label>
-                                    <select id="meshcore-gw-custom-sf" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                        <option value="7">SF7</option>
-                                        <option value="8" selected>SF8</option>
-                                        <option value="9">SF9</option>
-                                        <option value="10">SF10</option>
-                                        <option value="11">SF11</option>
-                                        <option value="12">SF12</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Coding Rate</label>
-                                    <select id="meshcore-gw-custom-cr" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                        <option value="5">4/5</option>
-                                        <option value="6">4/6</option>
-                                        <option value="7">4/7</option>
-                                        <option value="8" selected>4/8</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">TX Power (dBm)</label>
-                                    <input type="number" id="meshcore-gw-custom-tx-pwr" min="2" max="22" placeholder="2..22 dBm" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
-                                </div>
-                                <div style="display: flex; align-items: flex-end;">
-                                    <button id="meshcore-save-rf-btn" onclick="saveMeshcoreGwCustomRf()" disabled style="width: 100%; background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.3rem 0.5rem; border-radius: 4px; cursor: pointer; opacity: 0.5;">Save RF</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
-                            <div>
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">High TX Power (22 dBm EU / 14 dBm other)</div>
-                                <div style="font-size: 0.72rem; color: var(--text-muted);">Enable maximum regulatory power for this region</div>
-                            </div>
-                            <label class="switch">
-                                <input type="checkbox" id="meshcore-gw-pwr-toggle-btn" onchange="setMeshcoreGwPower(this.checked)">
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <!-- Gateway MeshCore Sub-Card -->
-                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <div>
-                                <div style="font-weight: 600; font-size: 0.9rem;">Gateway as MeshCore Node</div>
-                                <div style="font-size: 0.75rem; color: var(--text-muted);">Broadcast gateway weather telemetry across MeshCore</div>
-                            </div>
-                            <label class="switch">
-                                <input type="checkbox" id="meshcore-gw-toggle-btn" onchange="toggleMeshcoreGw(this.checked)">
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-
-                        <div id="meshcore-gw-detail" style="display: none; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">Gateway Broadcast interval</div>
-                                <select id="meshcore-gw-interval" onchange="setMeshcoreGwInterval(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="60">1 minute</option>
-                                    <option value="120">2 minutes</option>
-                                    <option value="300">5 minutes</option>
-                                    <option value="600">10 minutes</option>
-                                    <option value="900">15 minutes</option>
-                                    <option value="1800">30 minutes</option>
-                                    <option value="3600" selected>60 minutes (1 hour - Recommended)</option>
-                                </select>
-                            </div>
-
-                            <div id="meshcore-gw-interval-flood-warning" style="display: none; margin-top: -0.2rem; margin-bottom: 0.7rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
-                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
-                                    <span>⚠️</span>
-                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
-                                </div>
-                                <div style="color: #e0e0e0; font-size: 0.71rem;">
-                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
-                                </div>
-                            </div>
-
-                            <div id="meshcore-schedule-note" style="font-size: 0.7rem; color: var(--text-muted); line-height: 1.45; background: rgba(0,210,255,0.06); border-left: 2px solid rgba(0,210,255,0.55); border-radius: 4px; padding: 0.4rem 0.55rem; margin: -0.1rem 0 0.7rem;">
-                                Transmits 0x19 GRP_DATA (WeatherXM encrypted cluster channel) during safe radio windows.
-                            </div>
-
-                            <!-- Node Name input fields & custom toggle -->
-                            <div style="margin-bottom: 0.7rem; background: rgba(0,0,0,0.15); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem 0.65rem;">
-                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem;">
-                                    <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 600;">Node Identity</span>
-                                    <label style="display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--text-muted); cursor: pointer; user-select: none;">
-                                        <input type="checkbox" id="meshcore-custom-name-chk" onchange="toggleMeshcoreCustomName(this.checked)" style="cursor: pointer;">
-                                        <span>Custom</span>
-                                    </label>
-                                </div>
-                                <div style="display: flex; align-items: center; gap: 0.4rem;">
-                                    <input type="text" id="meshcore-custom-long-name" maxlength="23" placeholder="WeatherXM WG1200 XXXX" disabled style="flex: 1; min-width: 0; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7;" title="MeshCore Long Name (max 23 bytes)">
-                                    <input type="text" id="meshcore-custom-short-name" maxlength="4" placeholder="GXXX" disabled style="width: 55px; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #bb86fc; font-weight: 600; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7; text-align: center;" title="MeshCore Short Name (max 4 bytes)">
-                                    <button id="meshcore-save-name-btn" onclick="saveMeshcoreCustomName()" disabled style="background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.32rem 0.6rem; border-radius: 6px; cursor: pointer; opacity: 0.5; white-space: nowrap;">Save</button>
-                                </div>
-                            </div>
-
-                            <div style="font-size: 0.72rem; color: var(--text-muted); line-height: 1.6; font-family: monospace; background: rgba(0,0,0,0.25); border-radius: 8px; padding: 0.5rem 0.65rem; margin-bottom: 0.7rem;">
-                                <div>Node&nbsp;&nbsp;&nbsp;<span id="meshcore-gw-node-id" style="color: #00d2ff;">-</span> <span id="meshcore-gw-node-num" style="color: var(--text-muted);"></span></div>
-                                <div>Radio&nbsp;&nbsp;<span id="meshcore-gw-freq" style="color: #00d2ff;">-</span> &middot; Profile <span id="meshcore-gw-profile-label">4 (EU/UK Narrow)</span></div>
-                                <div>Sent&nbsp;&nbsp;&nbsp;<span id="meshcore-gw-sent-count" style="color: #00d2ff;">0</span> packets &middot; last <span id="meshcore-gw-last-sent" style="color: #00d2ff;">never</span></div>
-                            </div>
-
-                            <div style="display: flex; align-items: center; gap: 0.6rem;">
-                                <button onclick="meshcoreSendNow()" style="background: rgba(0, 210, 255, 0.15); border: 1px solid rgba(0, 210, 255, 0.3); color: #00d2ff; font-weight: 600; font-size: 0.75rem; padding: 0.35rem 0.8rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Broadcast now</button>
-                                <span id="meshcore-gw-send-status" style="font-size: 0.72rem; color: var(--text-muted);"></span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Meshcore Multi-Station Forwarding -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
-                        <div>
-                            <div style="font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem;">
-                                MeshCore Multi-Station Forwarding
-                                <span class="badge-slot" style="background: rgba(0,210,255,0.1); color: #00d2ff; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Active</span>
-                            </div>
-                            <div style="font-size: 0.75rem; color: var(--text-muted);">Forward decoded frames from additional nearby MeshCore stations to WeatherXM</div>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="meshcore-fwd-toggle-btn" onchange="toggleMeshcoreForwarding(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-
-                    <!-- Station MeshCore Sub-Card (WS1300 v16+) -->
-                    <div id="sta-meshcore-card" style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <div>
-                                <div style="font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem;">
-                                    Station as MeshCore Node
-                                    <span id="sta-meshcore-badge" class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
-                                </div>
-                                <div style="font-size: 0.75rem; color: var(--text-muted);">WS1300 will broadcast encrypted MeshCore telemetry using the active gateway radio configuration.</div>
-                            </div>
-                        </div>
-
-                        <div id="sta-meshcore-detail" style="margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem;">
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">Station Broadcast interval</div>
-                                <span id="sta-meshcore-current-val" style="font-size: 0.78rem; font-weight: 600; color: #fff; background: rgba(255,255,255,0.06); padding: 0.2rem 0.6rem; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1);">Off</span>
-                            </div>
-                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-top: 0.65rem;">
-                                <select id="sta-meshcore-target-interval" onchange="onStationMeshcoreIntervalChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
-                                    <option value="0">Off</option>
-                                    <option value="5">5 minutes</option>
-                                    <option value="10">10 minutes</option>
-                                    <option value="15">15 minutes</option>
-                                    <option value="30">30 minutes</option>
-                                    <option value="60" selected>60 minutes (1 hour - Recommended)</option>
-                                </select>
-                                <label style="display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.75rem; color: #eee; cursor: pointer; user-select: none;">
-                                    <input type="checkbox" id="sta-meshcore-send-checkbox" onchange="toggleStationMeshcoreQueue(this.checked)" style="accent-color: #00d2ff; width: 14px; height: 14px; cursor: pointer; margin: 0;">
-                                    <span>Send at next station communication</span>
-                                </label>
-                                <span id="sta-meshcore-command-status" style="font-size: 0.72rem;"></span>
-                            </div>
-                            <div id="sta-meshcore-interval-flood-warning" style="display: none; margin-top: 0.6rem; margin-bottom: 0.5rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
-                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
-                                    <span>⚠️</span>
-                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
-                                </div>
-                                <div style="color: #e0e0e0; font-size: 0.71rem;">
-                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
-                                </div>
-                            </div>
-                            <div style="margin-top: 0.5rem; font-size: 0.72rem; color: var(--text-muted);">
-                                Configures MeshCore broadcasts on the paired WS1300. Sent during the downlink window.
-                            </div>
-                        </div>
-                    </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Row 3: Adaptive Weather Publishing (Full-Width Panel) -->
-            <div id="adaptive-weather-panel" class="section-panel" style="margin-bottom: 1.5rem; padding: 1rem 1.5rem; transition: padding 0.2s ease;">
-                <div id="adaptive-weather-header" onclick="toggleAdaptiveWeatherManual()" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0; cursor: pointer; user-select: none;">
-                    <h2 style="font-size: 1.2rem; margin: 0; border-bottom: none; padding-bottom: 0; display: flex; align-items: center; gap: 0.5rem;">
-                        Adaptive Weather Publishing
-                        <span class="badge-slot" style="background: rgba(0, 210, 255, 0.15); color: #00d2ff; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Smart Mesh Telemetry</span>
-                    </h2>
-                    <div style="display: flex; align-items: center; gap: 0.5rem;">
-                        <span id="wx-policy-station-badge" class="badge-slot" style="background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.72rem; padding: 0.2rem 0.5rem; border-radius: 6px;">Mesh Disabled</span>
-                        <span id="adaptive-weather-chevron" style="font-size: 0.85rem; color: var(--text-muted); transition: transform 0.2s ease; display: inline-block; padding: 0.2rem 0.4rem; transform: rotate(-90deg);">▼</span>
-                    </div>
-                </div>
-                <div id="adaptive-weather-content" style="display: none; margin-top: 1rem;">
-                    <div id="adaptive-weather-disabled-banner" style="display: none; background: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.25); color: #ffc107; padding: 0.6rem 0.8rem; border-radius: 6px; font-size: 0.8rem; margin-bottom: 1.25rem; align-items: center; gap: 0.5rem;">
-                        <span>⚠️</span>
-                        <span>Mesh broadcasting is disabled. Enable Meshtastic or MeshCore above to activate Adaptive Weather Publishing.</span>
-                    </div>
-                    <div id="adaptive-weather-inner" style="transition: opacity 0.2s ease;">
-                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">
-                    Dynamic event-driven telemetry triggers when weather conditions change rapidly (wind gusts, rain onset, temperature shifts) while preserving airtime during calm weather with a 60-minute background baseline.
-                </p>
-
-                <!-- Status Summary Strip -->
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem;">
-                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
-                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Policy Version</div>
-                        <div id="wx-policy-ver" style="font-size: 1.05rem; font-weight: 700; color: #fff;">v1</div>
-                    </div>
-                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
-                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Policy CRC16</div>
-                        <div id="wx-policy-crc" style="font-size: 1.05rem; font-weight: 700; color: #00d2ff; font-family: monospace;">0x0000</div>
-                    </div>
-                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
-                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Event Cooldown</div>
-                        <div id="wx-policy-cooldown-display" style="font-size: 1.05rem; font-weight: 700; color: #fff;">5 min</div>
-                    </div>
-                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
-                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Hourly Budget</div>
-                        <div id="wx-policy-budget-display" style="font-size: 1.05rem; font-weight: 700; color: #fff;">6 / hr</div>
-                    </div>
-                </div>
-
-                <!-- Evaluator Diagnostics Strip -->
-                <div style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 0.85rem; margin-bottom: 1.25rem;">
-                    <div style="font-size: 0.78rem; font-weight: 600; color: #00d2ff; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.6rem;">Live Mesh Evaluator Diagnostics</div>
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; font-size: 0.8rem;">
-                        <div style="background: rgba(255,255,255,0.02); padding: 0.6rem 0.75rem; border-radius: 6px; border-left: 3px solid #5fd589;">
-                            <div style="font-weight: 600; color: #5fd589; margin-bottom: 0.3rem;">Meshtastic Evaluator</div>
-                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Events this hour:</span> <span id="wx-diag-mt-events" style="color: #fff; font-weight: 600;">0 / 6</span></div>
-                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Cooldown Level:</span> <span id="wx-diag-mt-cd-level" style="color: #fff;">Level 0 (Normal)</span></div>
-                            <div style="color: var(--text-muted); display: flex; justify-content: space-between;"><span>Last Reasons:</span> <span id="wx-diag-mt-reasons" style="color: #5fd589; font-family: monospace;">-</span></div>
-                        </div>
-                        <div style="background: rgba(255,255,255,0.02); padding: 0.6rem 0.75rem; border-radius: 6px; border-left: 3px solid #c084fc;">
-                            <div style="font-weight: 600; color: #c084fc; margin-bottom: 0.3rem;">MeshCore Evaluator</div>
-                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Events this hour:</span> <span id="wx-diag-mc-events" style="color: #fff; font-weight: 600;">0 / 6</span></div>
-                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Cooldown Level:</span> <span id="wx-diag-mc-cd-level" style="color: #fff;">Level 0 (Normal)</span></div>
-                            <div style="color: var(--text-muted); display: flex; justify-content: space-between;"><span>Last Reasons:</span> <span id="wx-diag-mc-reasons" style="color: #c084fc; font-family: monospace;">-</span></div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Policy Configuration Section -->
-                <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; padding: 1rem; margin-bottom: 1rem;">
-                    <div style="font-size: 0.85rem; font-weight: 600; color: #fff; margin-bottom: 0.85rem;">General Parameters</div>
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.85rem; font-size: 0.8rem; margin-bottom: 1rem;">
-                        <div>
-                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Event Cooldown (sec)</label>
-                            <input type="number" id="wx-input-cooldown" min="60" max="3600" step="10" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
-                        </div>
-                        <div>
-                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Hourly Event Budget</label>
-                            <input type="number" id="wx-input-budget" min="1" max="60" step="1" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
-                        </div>
-                        <div>
-                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Wind Dir Calm Gate (m/s)</label>
-                            <input type="number" id="wx-input-calm-gate" min="0" max="20" step="0.5" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
-                        </div>
-                        <div>
-                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Rain ON Threshold (mm/h)</label>
-                            <input type="number" id="wx-input-rain-on" min="0" max="50" step="0.1" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
-                        </div>
-                        <div>
-                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Rain OFF Threshold (mm/h)</label>
-                            <input type="number" id="wx-input-rain-off" min="0" max="50" step="0.1" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 1rem;">
-                            <input type="checkbox" id="wx-input-rain-state" style="accent-color: #00d2ff; cursor: pointer; width: 16px; height: 16px;">
-                            <label for="wx-input-rain-state" style="color: #fff; font-size: 0.8rem; cursor: pointer;">Trigger on Rain Start / Stop Hysteresis</label>
-                        </div>
-                    </div>
-
-                    <!-- Metric Thresholds Table -->
-                    <div style="font-size: 0.85rem; font-weight: 600; color: #fff; margin-bottom: 0.6rem;">Metric Deltas &amp; Triggers</div>
-                    <div style="overflow-x: auto;">
-                        <table style="width: 100%; border-collapse: collapse; font-size: 0.78rem;">
-                            <thead>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.1); color: var(--text-muted); text-align: left;">
-                                    <th style="padding: 0.4rem 0.5rem;">Metric</th>
-                                    <th style="padding: 0.4rem 0.5rem; text-align: center;">Enabled</th>
-                                    <th style="padding: 0.4rem 0.5rem;">Delta Threshold</th>
-                                    <th style="padding: 0.4rem 0.5rem;">Unit</th>
-                                    <th style="padding: 0.4rem 0.5rem;">Behavior</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Temperature</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-temp" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-temp" step="0.1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">°C</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Humidity</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-hum" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-hum" step="1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">%</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Barometric Pressure</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-press" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-press" step="0.1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">hPa</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Wind Speed</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-wind_speed" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-wind_speed" step="0.5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">m/s</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Wind Gust</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-wind_gust" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-wind_gust" step="0.5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">m/s</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Wind Direction</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-wind_dir" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-wind_dir" step="5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">deg</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Circular shortest arc (calm-gated)</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Precipitation Accumulation</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-precip_cml" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-precip_cml" step="0.1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">mm</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Accumulative step &gt;= threshold</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Precipitation Rate</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-precip_rate" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-precip_rate" step="0.5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">mm/h</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Solar Illuminance</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-illum" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-illum" step="1000" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">lux</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Solar Radiation</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-solar_rad" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-solar_rad" step="10" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">W/m²</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                                <tr>
-                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">UV Index</td>
-                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-uv" style="accent-color: #00d2ff; cursor: pointer;"></td>
-                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-uv" step="1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">index</td>
-                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <!-- Action Buttons -->
-                <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end;">
-                    <button onclick="resetWeatherPolicyBaseline()" style="background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Reset Baseline</button>
-                    <button onclick="resetWeatherPolicyDefaults()" style="background: rgba(255, 193, 7, 0.15); border: 1px solid rgba(255, 193, 7, 0.3); color: #ffc107; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Reset to Defaults</button>
-                    <button onclick="saveWeatherPolicy()" style="background: linear-gradient(135deg, #00d2ff, #007bff); border: none; color: #fff; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1.25rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Save Policy</button>
-                </div>
-                </div>
-                </div>
-            </div>
-
-             <!-- LoRa Sniffer Packets (Full-Width Panel) -->
+        <!-- Station Settings View -->
+        <div id="page-station" class="page-content" style="display: none;">
             <style>
             .badge-slot {
                 display: inline-block;
@@ -2458,6 +2343,7 @@ static const char g_dashboard_html[] = R"html(
                 filter: grayscale(100%);
             }
             </style>
+
             <!-- Station Pairing & Radio Controls Panel -->
             <div class="section-panel" style="margin-bottom: 1.5rem; padding: 1.5rem;">
                 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem;">
@@ -2548,32 +2434,726 @@ static const char g_dashboard_html[] = R"html(
                         </div>
                     </div>
                 </div>
-            </div>
+            
+                <div style="margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--card-border); display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.75rem;">
+                    <!-- WeatherXM LoRa P2P Station Link Control -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0;">
+                        <div>
+                            <div style="font-weight: 600; font-size: 0.9rem;">WeatherXM LoRa P2P Station Link</div>
+                            <div style="font-size: 0.75rem; color: var(--text-muted);">Enable/Disable local weather station data communications via LoRa P2P protocol</div>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="wxm-p2p-toggle-btn" checked onchange="toggleWxmP2P(this.checked)">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
 
-            <div class="section-panel" style="margin-bottom: 1.5rem; padding: 1.5rem;">
-                <div style="margin-bottom: 1rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.75rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem;">
-                    <div>
-                        <h2 style="font-size: 1.2rem; margin-bottom: 0.25rem; border-bottom: none; padding-bottom: 0;">LoRa Packets</h2>
-                        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0 0 0.5rem 0;">Real-time LoRa packet logs captured and transmitted by the local transceiver radio module. Packets are displayed in every pairing mode; only the paired station's data is uplinked.</p>
-                        <div class="packet-filter-bar">
-                            <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; margin-right: 0.2rem;">Filter:</span>
-                            <button id="filter-wxm" class="filter-btn active filter-wxm" onclick="togglePacketFilter('weatherxm')"><span class="filter-dot"></span>WeatherXM P2P</button>
-                            <button id="filter-ws1001" class="filter-btn active filter-ws1001" onclick="togglePacketFilter('ws1001')"><span class="filter-dot"></span>WS1001</button>
-                            <button id="filter-ws1300" class="filter-btn active filter-ws1300" onclick="togglePacketFilter('ws1300')"><span class="filter-dot"></span>WS1300</button>
-                            <button id="filter-meshtastic" class="filter-btn active filter-meshtastic" onclick="togglePacketFilter('meshtastic')"><span class="filter-dot"></span>Meshtastic</button>
-                            <button id="filter-meshcore" class="filter-btn active filter-meshcore" onclick="togglePacketFilter('meshcore')"><span class="filter-dot"></span>MeshCore</button>
-                            <button id="filter-other" class="filter-btn active filter-other" onclick="togglePacketFilter('other')"><span class="filter-dot"></span>Other</button>
+                    <!-- Station TX Power Control (Tri-state: Low / Auto / High) -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; gap: 1rem;">
+                        <div>
+                            <div style="font-weight: 600; font-size: 0.9rem;">Station LoRa TX Power</div>
+                            <div style="font-size: 0.75rem; color: var(--text-muted);">Auto adapts power based on gateway distance / link quality; Low (2 dBm) for workbench; High (22 dBm) for max range, Auto for adapting to minimum power with no packet loss.</div>
+                        </div>
+                        <div class="tri-pwr-group" id="sta-tx-pwr-group">
+                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-low" onclick="setStationPowerMode('low')">Low</button>
+                            <button type="button" class="tri-pwr-btn active" id="sta-pwr-btn-auto" onclick="setStationPowerMode('auto')">Auto</button>
+                            <button type="button" class="tri-pwr-btn" id="sta-pwr-btn-high" onclick="setStationPowerMode('high')">High</button>
                         </div>
                     </div>
-                    <!-- Radio-level frame counter. Counts every frame the SX1262 demodulated,
-                         decoded or not, so an empty table below can be read correctly: a rising
-                         count means the radio hears traffic the decoder rejects; a flat count
-                         means the radio is on the wrong frequency or modem config. -->
-                    <div style="text-align: right; white-space: nowrap; font-size: 0.75rem; color: var(--text-muted); line-height: 1.5;">
-                        <div>Frames demodulated: <span id="rx-total" style="color: #00d2ff; font-weight: 700; font-family: monospace;">0</span></div>
-                        <div>Listening on <span id="rx-listen-desc" style="color: #00d2ff; font-family: monospace;">-</span></div>
+
+                </div>
+            </div>
+
+            <!-- Advanced Mesh & Radio Diagnostics (Native <details> Accordions, Closed by Default) -->
+            <div aria-label="Advanced Mesh and Radio Diagnostics">
+                <details id="meshtastic-panel" class="wxm-disclosure section-panel">
+                    <summary class="wxm-disclosure-summary">
+                        <span>Meshtastic Network</span>
+                        <span class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
+                        <span id="meshtastic-header-badge" class="badge-slot" style="margin-inline-start: auto; background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.72rem; padding: 0.2rem 0.5rem; border-radius: 6px;">Disabled</span>
+                    </summary>
+                    <div id="meshtastic-content" class="wxm-disclosure-body">
+                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Broadcast open weather telemetry and node metrics across the Meshtastic mesh.</p>
+
+                    <!-- Meshtastic RF & Modulation Presets Box -->
+                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
+                        <div style="font-size: 0.8rem; font-weight: 600; color: #00d2ff; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between;">
+                            <span>Radio &amp; Modulation Presets</span>
+                            <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: none; font-weight: 400;">Gateway &amp; Station</span>
+                        </div>
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
+                            <div style="font-size: 0.8rem; color: var(--text-muted);">Region &amp; Preset</div>
+                            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                <select id="meshtastic-gw-region" onchange="setRegion(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="868">EU 868 MHz</option>
+                                    <option value="915">US 915 MHz</option>
+                                    <option value="923">AS 923 MHz</option>
+                                    <option value="916">AU 915 MHz</option>
+                                    <option value="865">IN 865 MHz</option>
+                                </select>
+                                <select id="meshtastic-preset" onchange="onMeshtasticPresetChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="0">LongFast</option>
+                                    <option value="1">LongSlow</option>
+                                    <option value="2">MediumFast</option>
+                                    <option value="3">MediumSlow</option>
+                                    <option value="4">ShortFast</option>
+                                    <option value="5">ShortSlow</option>
+                                    <option value="6">LongModerate</option>
+                                    <option value="7">ShortTurbo</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Custom RF Mode Toggle & Parameters -->
+                        <div style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.7rem;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
+                                <div style="font-size: 0.75rem; font-weight: 600; color: #00d2ff;">Custom RF Parameters</div>
+                                <label style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: var(--text-muted); cursor: pointer;">
+                                    <span>Custom RF</span>
+                                    <input type="checkbox" id="meshtastic-custom-toggle" onchange="toggleMeshtasticCustomMode(this.checked)" style="accent-color: #00d2ff; cursor: pointer;">
+                                </label>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.75rem;">
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Freq (Hz)</label>
+                                    <input type="number" id="mesh-custom-freq" placeholder="e.g. 869525000" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Bandwidth</label>
+                                    <select id="mesh-custom-bw" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                        <option value="62">62.5 kHz</option>
+                                        <option value="125">125 kHz</option>
+                                        <option value="250" selected>250 kHz</option>
+                                        <option value="500">500 kHz</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Spreading Factor</label>
+                                    <select id="mesh-custom-sf" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                        <option value="7">SF7</option>
+                                        <option value="8">SF8</option>
+                                        <option value="9">SF9</option>
+                                        <option value="10">SF10</option>
+                                        <option value="11" selected>SF11</option>
+                                        <option value="12">SF12</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Coding Rate</label>
+                                    <select id="mesh-custom-cr" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                        <option value="5" selected>4/5</option>
+                                        <option value="6">4/6</option>
+                                        <option value="7">4/7</option>
+                                        <option value="8">4/8</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">TX Power (dBm)</label>
+                                    <input type="number" id="mesh-custom-tx-pwr" min="2" max="22" placeholder="2..22 dBm" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                </div>
+                                <div style="display: flex; align-items: flex-end;">
+                                    <button id="mesh-save-rf-btn" onclick="saveMeshtasticCustomRf()" disabled style="width: 100%; background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.3rem 0.5rem; border-radius: 4px; cursor: pointer; opacity: 0.5;">Save RF</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
+                            <div style="font-size: 0.8rem; color: var(--text-muted);">Hop limit</div>
+                            <select id="meshtastic-hop-limit" onchange="setMeshtasticHopLimit(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                <option value="1">1 hop</option>
+                                <option value="2">2 hops</option>
+                                <option value="3" selected>3 hops (default)</option>
+                                <option value="4">4 hops</option>
+                                <option value="5">5 hops</option>
+                            </select>
+                        </div>
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                            <div>
+                                <div style="font-weight: 600; font-size: 0.8rem;">High TX Power (22 dBm EU / 14 dBm other)</div>
+                                <div style="font-size: 0.72rem; color: var(--text-muted);">Enable maximum regulatory power for this region</div>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="meshtastic-pwr-toggle-btn" onchange="setMeshtasticPower(this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Gateway Meshtastic Sub-Card -->
+                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div>
+                                <div style="font-weight: 600; font-size: 0.9rem;">Gateway as Meshtastic Node</div>
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">Broadcast gateway weather telemetry across the mesh</div>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="meshtastic-toggle-btn" onchange="toggleMeshtastic(this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+
+                        <div id="meshtastic-detail" style="display: none; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">Gateway Broadcast interval</div>
+                                <select id="meshtastic-interval" onchange="setMeshtasticInterval(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+
+                                    <option value="300">5 minutes</option>
+                                    <option value="600">10 minutes</option>
+                                    <option value="900">15 minutes</option>
+                                    <option value="1800">30 minutes</option>
+                                    <option value="3600" selected>60 minutes (1 hour - Recommended)</option>
+                                </select>
+                            </div>
+
+                            <div id="mesh-interval-flood-warning" style="display: none; margin-top: -0.2rem; margin-bottom: 0.7rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
+                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
+                                    <span>⚠️</span>
+                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
+                                </div>
+                                <div style="color: #e0e0e0; font-size: 0.71rem;">
+                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
+                                </div>
+                            </div>
+
+                            <div id="mesh-schedule-note" style="font-size: 0.7rem; color: var(--text-muted); line-height: 1.45; background: rgba(255,193,7,0.06); border-left: 2px solid rgba(255,193,7,0.55); border-radius: 4px; padding: 0.4rem 0.55rem; margin: -0.1rem 0 0.7rem;">
+                                Schedule: Environment 1&times;I &middot; NodeInfo 2&times;I &middot; Device 3&times;I &middot; Position 6&times;I. Transmits during safe radio windows.
+                            </div>
+
+                            <!-- Node Name input fields & custom toggle -->
+                            <div style="margin-bottom: 0.7rem; background: rgba(0,0,0,0.15); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem 0.65rem;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem;">
+                                    <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 600;">Node Identity</span>
+                                    <label style="display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--text-muted); cursor: pointer; user-select: none;">
+                                        <input type="checkbox" id="mesh-custom-name-chk" onchange="toggleMeshtasticCustomName(this.checked)" style="cursor: pointer;">
+                                        <span>Custom</span>
+                                    </label>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                    <input type="text" id="mesh-custom-long-name" maxlength="23" placeholder="WeatherXM WG1200 XXXX" disabled style="flex: 1; min-width: 0; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7;" title="Meshtastic Long Name (max 23 bytes)">
+                                    <input type="text" id="mesh-custom-short-name" maxlength="4" placeholder="GXXX" disabled style="width: 55px; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #bb86fc; font-weight: 600; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7; text-align: center;" title="Meshtastic Short Name (max 4 bytes)">
+                                    <button id="mesh-save-name-btn" onclick="saveMeshtasticCustomName()" disabled style="background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.32rem 0.6rem; border-radius: 6px; cursor: pointer; opacity: 0.5; white-space: nowrap;">Save</button>
+                                </div>
+                            </div>
+
+                            <div style="font-size: 0.72rem; color: var(--text-muted); line-height: 1.6; font-family: monospace; background: rgba(0,0,0,0.25); border-radius: 8px; padding: 0.5rem 0.65rem; margin-bottom: 0.7rem;">
+                                <div>Node&nbsp;&nbsp;&nbsp;<span id="mesh-node-id" style="color: #00d2ff;">-</span> <span id="mesh-node-num" style="color: var(--text-muted);"></span></div>
+                                <div>Radio&nbsp;&nbsp;<span id="mesh-freq" style="color: #00d2ff;">-</span> &middot; LongFast &middot; hop limit <span id="mesh-hop-limit">3</span></div>
+                                <div>Sent&nbsp;&nbsp;&nbsp;<span id="mesh-sent-count" style="color: #00d2ff;">0</span> packets &middot; last <span id="mesh-last-sent" style="color: #00d2ff;">never</span></div>
+                            </div>
+
+                            <div style="display: flex; align-items: center; gap: 0.6rem;">
+                                <button onclick="meshtasticSendNow()" style="background: rgba(0, 210, 255, 0.15); border: 1px solid rgba(0, 210, 255, 0.3); color: #00d2ff; font-weight: 600; font-size: 0.75rem; padding: 0.35rem 0.8rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Broadcast now</button>
+                                <span id="mesh-send-status" style="font-size: 0.72rem; color: var(--text-muted);"></span>
+                            </div>
+
+                            <div id="mesh-region-warning" style="display: none; margin-top: 0.7rem; font-size: 0.72rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.2); border-radius: 8px; padding: 0.5rem 0.65rem;">
+                                No Meshtastic frequency is defined for this region.
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Station Meshtastic Sub-Card (WS1300 v15+) -->
+                    <div id="sta-meshtastic-card" style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div>
+                                <div style="font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem;">
+                                    Station as Meshtastic Node
+                                    <span id="sta-mesh-badge" class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
+                                </div>
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">WS1300 will broadcast open Meshtastic telemetry using the active gateway radio configuration.</div>
+                            </div>
+                        </div>
+
+                        <div id="sta-mesh-detail" style="margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem;">
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">Station Broadcast interval</div>
+                                <span id="sta-mesh-current-val" style="font-size: 0.78rem; font-weight: 600; color: #fff; background: rgba(255,255,255,0.06); padding: 0.2rem 0.6rem; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1);">Off</span>
+                            </div>
+                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-top: 0.65rem;">
+                                <select id="sta-mesh-target-interval" onchange="onStationMeshtasticIntervalChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="0">Off</option>
+                                    <option value="5">5 minutes</option>
+                                    <option value="10">10 minutes</option>
+                                    <option value="15">15 minutes</option>
+                                    <option value="30">30 minutes</option>
+                                    <option value="60" selected>60 minutes (1 hour - Recommended)</option>
+                                </select>
+                                <label style="display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.75rem; color: #eee; cursor: pointer; user-select: none;">
+                                    <input type="checkbox" id="sta-mesh-send-checkbox" onchange="toggleStationMeshtasticQueue(this.checked)" style="accent-color: #00d2ff; width: 14px; height: 14px; cursor: pointer; margin: 0;">
+                                    <span>Send at next station communication</span>
+                                </label>
+                                <span id="sta-mesh-command-status" style="font-size: 0.72rem;"></span>
+                            </div>
+                            <div id="sta-mesh-interval-flood-warning" style="display: none; margin-top: 0.6rem; margin-bottom: 0.5rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
+                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
+                                    <span>⚠️</span>
+                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
+                                </div>
+                                <div style="color: #e0e0e0; font-size: 0.71rem;">
+                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
+                                </div>
+                            </div>
+                            <div style="margin-top: 0.5rem; font-size: 0.72rem; color: var(--text-muted);">
+                                Configures Meshtastic broadcasts on the paired WS1300. Sent during the downlink window.
+                            </div>
+                        </div>
+                    </div>
+
+                    </div>
+                </details>
+
+                <details id="meshcore-panel" class="wxm-disclosure section-panel">
+                    <summary class="wxm-disclosure-summary">
+                        <span>MeshCore Network</span>
+                        <span class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
+                        <span id="meshcore-header-badge" class="badge-slot" style="margin-inline-start: auto; background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.72rem; padding: 0.2rem 0.5rem; border-radius: 6px;">Disabled</span>
+                    </summary>
+                    <div id="meshcore-content" class="wxm-disclosure-body">
+                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Broadcast encrypted weather telemetry and node records across the MeshCore mesh.</p>
+
+                    <!-- MeshCore RF & Modulation Presets Box -->
+                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
+                        <div style="font-size: 0.8rem; font-weight: 600; color: #00d2ff; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between;">
+                            <span>Radio &amp; Modulation Presets</span>
+                            <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: none; font-weight: 400;">Gateway &amp; Station</span>
+                        </div>
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
+                            <div style="font-size: 0.8rem; color: var(--text-muted);">Region &amp; RF Profile</div>
+                            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                <select id="meshcore-gw-region" onchange="setRegion(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="868">EU 868 MHz</option>
+                                    <option value="915">US 915 MHz</option>
+                                    <option value="923">AS 923 MHz</option>
+                                    <option value="916">AU 915 MHz</option>
+                                    <option value="865">IN 865 MHz</option>
+                                </select>
+                                <select id="meshcore-gw-profile" onchange="onMeshcoreProfileChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="4">4: EU/UK Narrow (SF8 / 62.5kHz / CR4/8) [EU Std]</option>
+                                    <option value="0">0: Long Range (SF10 / 250kHz)</option>
+                                    <option value="1">1: Medium (SF8 / 250kHz)</option>
+                                    <option value="2">2: Narrow Extreme (SF11 / 125kHz)</option>
+                                    <option value="3">3: Fast (SF7 / 250kHz)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Custom RF Mode Toggle & Parameters -->
+                        <div style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.7rem;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
+                                <div style="font-size: 0.75rem; font-weight: 600; color: #00d2ff;">Custom RF Parameters</div>
+                                <label style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: var(--text-muted); cursor: pointer;">
+                                    <span>Custom RF</span>
+                                    <input type="checkbox" id="meshcore-custom-toggle" onchange="toggleMeshcoreCustomMode(this.checked)" style="accent-color: #00d2ff; cursor: pointer;">
+                                </label>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.75rem;">
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Freq (Hz)</label>
+                                    <input type="number" id="meshcore-gw-custom-freq" placeholder="e.g. 869618000" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Bandwidth</label>
+                                    <select id="meshcore-gw-custom-bw" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                        <option value="62" selected>62.5 kHz</option>
+                                        <option value="125">125 kHz</option>
+                                        <option value="250">250 kHz</option>
+                                        <option value="500">500 kHz</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Spreading Factor</label>
+                                    <select id="meshcore-gw-custom-sf" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                        <option value="7">SF7</option>
+                                        <option value="8" selected>SF8</option>
+                                        <option value="9">SF9</option>
+                                        <option value="10">SF10</option>
+                                        <option value="11">SF11</option>
+                                        <option value="12">SF12</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Coding Rate</label>
+                                    <select id="meshcore-gw-custom-cr" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                        <option value="5">4/5</option>
+                                        <option value="6">4/6</option>
+                                        <option value="7">4/7</option>
+                                        <option value="8" selected>4/8</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">TX Power (dBm)</label>
+                                    <input type="number" id="meshcore-gw-custom-tx-pwr" min="2" max="22" placeholder="2..22 dBm" disabled style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.7;">
+                                </div>
+                                <div style="display: flex; align-items: flex-end;">
+                                    <button id="meshcore-save-rf-btn" onclick="saveMeshcoreGwCustomRf()" disabled style="width: 100%; background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.3rem 0.5rem; border-radius: 4px; cursor: pointer; opacity: 0.5;">Save RF</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                            <div>
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">High TX Power (22 dBm EU / 14 dBm other)</div>
+                                <div style="font-size: 0.72rem; color: var(--text-muted);">Enable maximum regulatory power for this region</div>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="meshcore-gw-pwr-toggle-btn" onchange="setMeshcoreGwPower(this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Gateway MeshCore Sub-Card -->
+                    <div style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div>
+                                <div style="font-weight: 600; font-size: 0.9rem;">Gateway as MeshCore Node</div>
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">Broadcast gateway weather telemetry across MeshCore</div>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="meshcore-gw-toggle-btn" onchange="toggleMeshcoreGw(this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+
+                        <div id="meshcore-gw-detail" style="display: none; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.7rem;">
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">Gateway Broadcast interval</div>
+                                <select id="meshcore-gw-interval" onchange="setMeshcoreGwInterval(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="60">1 minute</option>
+                                    <option value="120">2 minutes</option>
+                                    <option value="300">5 minutes</option>
+                                    <option value="600">10 minutes</option>
+                                    <option value="900">15 minutes</option>
+                                    <option value="1800">30 minutes</option>
+                                    <option value="3600" selected>60 minutes (1 hour - Recommended)</option>
+                                </select>
+                            </div>
+
+                            <div id="meshcore-gw-interval-flood-warning" style="display: none; margin-top: -0.2rem; margin-bottom: 0.7rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
+                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
+                                    <span>⚠️</span>
+                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
+                                </div>
+                                <div style="color: #e0e0e0; font-size: 0.71rem;">
+                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
+                                </div>
+                            </div>
+
+                            <div id="meshcore-schedule-note" style="font-size: 0.7rem; color: var(--text-muted); line-height: 1.45; background: rgba(0,210,255,0.06); border-left: 2px solid rgba(0,210,255,0.55); border-radius: 4px; padding: 0.4rem 0.55rem; margin: -0.1rem 0 0.7rem;">
+                                Transmits 0x19 GRP_DATA (WeatherXM encrypted cluster channel) during safe radio windows.
+                            </div>
+
+                            <!-- Node Name input fields & custom toggle -->
+                            <div style="margin-bottom: 0.7rem; background: rgba(0,0,0,0.15); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem 0.65rem;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem;">
+                                    <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 600;">Node Identity</span>
+                                    <label style="display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--text-muted); cursor: pointer; user-select: none;">
+                                        <input type="checkbox" id="meshcore-custom-name-chk" onchange="toggleMeshcoreCustomName(this.checked)" style="cursor: pointer;">
+                                        <span>Custom</span>
+                                    </label>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                    <input type="text" id="meshcore-custom-long-name" maxlength="23" placeholder="WeatherXM WG1200 XXXX" disabled style="flex: 1; min-width: 0; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7;" title="MeshCore Long Name (max 23 bytes)">
+                                    <input type="text" id="meshcore-custom-short-name" maxlength="4" placeholder="GXXX" disabled style="width: 55px; background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #bb86fc; font-weight: 600; font-size: 0.76rem; font-family: monospace; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; opacity: 0.7; text-align: center;" title="MeshCore Short Name (max 4 bytes)">
+                                    <button id="meshcore-save-name-btn" onclick="saveMeshcoreCustomName()" disabled style="background: rgba(0, 210, 255, 0.2); border: 1px solid rgba(0, 210, 255, 0.4); color: #00d2ff; font-weight: 600; font-size: 0.72rem; padding: 0.32rem 0.6rem; border-radius: 6px; cursor: pointer; opacity: 0.5; white-space: nowrap;">Save</button>
+                                </div>
+                            </div>
+
+                            <div style="font-size: 0.72rem; color: var(--text-muted); line-height: 1.6; font-family: monospace; background: rgba(0,0,0,0.25); border-radius: 8px; padding: 0.5rem 0.65rem; margin-bottom: 0.7rem;">
+                                <div>Node&nbsp;&nbsp;&nbsp;<span id="meshcore-gw-node-id" style="color: #00d2ff;">-</span> <span id="meshcore-gw-node-num" style="color: var(--text-muted);"></span></div>
+                                <div>Radio&nbsp;&nbsp;<span id="meshcore-gw-freq" style="color: #00d2ff;">-</span> &middot; Profile <span id="meshcore-gw-profile-label">4 (EU/UK Narrow)</span></div>
+                                <div>Sent&nbsp;&nbsp;&nbsp;<span id="meshcore-gw-sent-count" style="color: #00d2ff;">0</span> packets &middot; last <span id="meshcore-gw-last-sent" style="color: #00d2ff;">never</span></div>
+                            </div>
+
+                            <div style="display: flex; align-items: center; gap: 0.6rem;">
+                                <button onclick="meshcoreSendNow()" style="background: rgba(0, 210, 255, 0.15); border: 1px solid rgba(0, 210, 255, 0.3); color: #00d2ff; font-weight: 600; font-size: 0.75rem; padding: 0.35rem 0.8rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Broadcast now</button>
+                                <span id="meshcore-gw-send-status" style="font-size: 0.72rem; color: var(--text-muted);"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Meshcore Multi-Station Forwarding -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.85rem;">
+                        <div>
+                            <div style="font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem;">
+                                MeshCore Multi-Station Forwarding
+                                <span class="badge-slot" style="background: rgba(0,210,255,0.1); color: #00d2ff; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Active</span>
+                            </div>
+                            <div style="font-size: 0.75rem; color: var(--text-muted);">Forward decoded frames from additional nearby MeshCore stations to WeatherXM</div>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="meshcore-fwd-toggle-btn" onchange="toggleMeshcoreForwarding(this.checked)">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+
+                    <!-- Station MeshCore Sub-Card (WS1300 v16+) -->
+                    <div id="sta-meshcore-card" style="padding: 0.85rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <div>
+                                <div style="font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem;">
+                                    Station as MeshCore Node
+                                    <span id="sta-meshcore-badge" class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Beta</span>
+                                </div>
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">WS1300 will broadcast encrypted MeshCore telemetry using the active gateway radio configuration.</div>
+                            </div>
+                        </div>
+
+                        <div id="sta-meshcore-detail" style="margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem;">
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">Station Broadcast interval</div>
+                                <span id="sta-meshcore-current-val" style="font-size: 0.78rem; font-weight: 600; color: #fff; background: rgba(255,255,255,0.06); padding: 0.2rem 0.6rem; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1);">Off</span>
+                            </div>
+                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-top: 0.65rem;">
+                                <select id="sta-meshcore-target-interval" onchange="onStationMeshcoreIntervalChange(this.value)" style="background: rgba(30, 30, 30, 0.8); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-size: 0.78rem; padding: 0.3rem 0.5rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="0">Off</option>
+                                    <option value="5">5 minutes</option>
+                                    <option value="10">10 minutes</option>
+                                    <option value="15">15 minutes</option>
+                                    <option value="30">30 minutes</option>
+                                    <option value="60" selected>60 minutes (1 hour - Recommended)</option>
+                                </select>
+                                <label style="display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.75rem; color: #eee; cursor: pointer; user-select: none;">
+                                    <input type="checkbox" id="sta-meshcore-send-checkbox" onchange="toggleStationMeshcoreQueue(this.checked)" style="accent-color: #00d2ff; width: 14px; height: 14px; cursor: pointer; margin: 0;">
+                                    <span>Send at next station communication</span>
+                                </label>
+                                <span id="sta-meshcore-command-status" style="font-size: 0.72rem;"></span>
+                            </div>
+                            <div id="sta-meshcore-interval-flood-warning" style="display: none; margin-top: 0.6rem; margin-bottom: 0.5rem; font-size: 0.73rem; color: #ffc107; background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.3); border-left: 3px solid #ffc107; border-radius: 6px; padding: 0.55rem 0.7rem; line-height: 1.45;">
+                                <div style="font-weight: 700; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.25rem;">
+                                    <span>⚠️</span>
+                                    <span>High Broadcast Rate Warning (Mesh Flooding &amp; Airtime Saturation)</span>
+                                </div>
+                                <div style="color: #e0e0e0; font-size: 0.71rem;">
+                                    Mesh networks (Meshtastic / MeshCore) rely on <strong>multi-hop broadcast flood routing</strong>, where every packet is repeated across neighboring nodes up to the hop limit. Transmitting telemetry faster than <strong>60 minutes (1 hour)</strong> rapidly saturates shared LoRa airtime, causes packet collisions, exhausts regulatory duty cycles (e.g. 1% in EU868), and degrades the mesh for all users. <strong>60 minutes or higher is strongly recommended</strong> for ambient weather telemetry. If you choose a shorter interval, ensure you understand the network-wide implications and coordinate with your local mesh community first.
+                                </div>
+                            </div>
+                            <div style="margin-top: 0.5rem; font-size: 0.72rem; color: var(--text-muted);">
+                                Configures MeshCore broadcasts on the paired WS1300. Sent during the downlink window.
+                            </div>
+                        </div>
+                    </div>
+
+                    </div>
+                </details>
+
+                <details id="adaptive-weather-panel" class="wxm-disclosure section-panel">
+                    <summary class="wxm-disclosure-summary">
+                        <span>Adaptive Weather Publishing</span>
+                        <span class="badge-slot" style="background: rgba(0, 210, 255, 0.15); color: #00d2ff; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">Smart Mesh Telemetry</span>
+                        <span id="wx-policy-station-badge" class="badge-slot" style="margin-inline-start: auto; background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.72rem; padding: 0.2rem 0.5rem; border-radius: 6px;">Mesh Disabled</span>
+                    </summary>
+                    <div id="adaptive-weather-content" class="wxm-disclosure-body" oninput="g_isWeatherPolicyEditing = true;">
+                    <div id="adaptive-weather-disabled-banner" style="display: none; background: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.25); color: #ffc107; padding: 0.6rem 0.8rem; border-radius: 6px; font-size: 0.8rem; margin-bottom: 1.25rem; align-items: center; gap: 0.5rem;">
+                        <span>⚠️</span>
+                        <span>Mesh broadcasting is disabled. Enable Meshtastic or MeshCore above to activate Adaptive Weather Publishing.</span>
+                    </div>
+                    <div id="adaptive-weather-inner" style="transition: opacity 0.2s ease;">
+                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">
+                    Dynamic event-driven telemetry triggers when weather conditions change rapidly (wind gusts, rain onset, temperature shifts) while preserving airtime during calm weather with a 60-minute background baseline.
+                </p>
+
+                <!-- Status Summary Strip -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem;">
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
+                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Policy Version</div>
+                        <div id="wx-policy-ver" style="font-size: 1.05rem; font-weight: 700; color: #fff;">v1</div>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
+                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Policy CRC16</div>
+                        <div id="wx-policy-crc" style="font-size: 1.05rem; font-weight: 700; color: #00d2ff; font-family: monospace;">0x0000</div>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
+                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Event Cooldown</div>
+                        <div id="wx-policy-cooldown-display" style="font-size: 1.05rem; font-weight: 700; color: #fff;">5 min</div>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.8rem;">
+                        <div style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Hourly Budget</div>
+                        <div id="wx-policy-budget-display" style="font-size: 1.05rem; font-weight: 700; color: #fff;">6 / hr</div>
                     </div>
                 </div>
+
+                <!-- Evaluator Diagnostics Strip -->
+                <div style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 0.85rem; margin-bottom: 1.25rem;">
+                    <div style="font-size: 0.78rem; font-weight: 600; color: #00d2ff; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.6rem;">Live Mesh Evaluator Diagnostics</div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; font-size: 0.8rem;">
+                        <div style="background: rgba(255,255,255,0.02); padding: 0.6rem 0.75rem; border-radius: 6px; border-left: 3px solid #5fd589;">
+                            <div style="font-weight: 600; color: #5fd589; margin-bottom: 0.3rem;">Meshtastic Evaluator</div>
+                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Events this hour:</span> <span id="wx-diag-mt-events" style="color: #fff; font-weight: 600;">0 / 6</span></div>
+                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Cooldown Level:</span> <span id="wx-diag-mt-cd-level" style="color: #fff;">Level 0 (Normal)</span></div>
+                            <div style="color: var(--text-muted); display: flex; justify-content: space-between;"><span>Last Reasons:</span> <span id="wx-diag-mt-reasons" style="color: #5fd589; font-family: monospace;">-</span></div>
+                        </div>
+                        <div style="background: rgba(255,255,255,0.02); padding: 0.6rem 0.75rem; border-radius: 6px; border-left: 3px solid #c084fc;">
+                            <div style="font-weight: 600; color: #c084fc; margin-bottom: 0.3rem;">MeshCore Evaluator</div>
+                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Events this hour:</span> <span id="wx-diag-mc-events" style="color: #fff; font-weight: 600;">0 / 6</span></div>
+                            <div style="color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 0.2rem;"><span>Cooldown Level:</span> <span id="wx-diag-mc-cd-level" style="color: #fff;">Level 0 (Normal)</span></div>
+                            <div style="color: var(--text-muted); display: flex; justify-content: space-between;"><span>Last Reasons:</span> <span id="wx-diag-mc-reasons" style="color: #c084fc; font-family: monospace;">-</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Policy Configuration Section -->
+                <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; padding: 1rem; margin-bottom: 1rem;">
+                    <div style="font-size: 0.85rem; font-weight: 600; color: #fff; margin-bottom: 0.85rem;">General Parameters</div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.85rem; font-size: 0.8rem; margin-bottom: 1rem;">
+                        <div>
+                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Event Cooldown (sec)</label>
+                            <input type="number" id="wx-input-cooldown" min="60" max="3600" step="10" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
+                        </div>
+                        <div>
+                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Hourly Event Budget</label>
+                            <input type="number" id="wx-input-budget" min="1" max="60" step="1" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
+                        </div>
+                        <div>
+                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Wind Dir Calm Gate (m/s)</label>
+                            <input type="number" id="wx-input-calm-gate" min="0" max="20" step="0.5" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
+                        </div>
+                        <div>
+                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Rain ON Threshold (mm/h)</label>
+                            <input type="number" id="wx-input-rain-on" min="0" max="50" step="0.1" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
+                        </div>
+                        <div>
+                            <label style="color: var(--text-muted); display: block; margin-bottom: 0.25rem;">Rain OFF Threshold (mm/h)</label>
+                            <input type="number" id="wx-input-rain-off" min="0" max="50" step="0.1" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.5rem; border-radius: 6px;">
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 1rem;">
+                            <input type="checkbox" id="wx-input-rain-state" style="accent-color: #00d2ff; cursor: pointer; width: 16px; height: 16px;">
+                            <label for="wx-input-rain-state" style="color: #fff; font-size: 0.8rem; cursor: pointer;">Trigger on Rain Start / Stop Hysteresis</label>
+                        </div>
+                    </div>
+
+                    <!-- Metric Thresholds Table -->
+                    <div style="font-size: 0.85rem; font-weight: 600; color: #fff; margin-bottom: 0.6rem;">Metric Deltas &amp; Triggers</div>
+                    <div style="overflow-x: auto;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 0.78rem;">
+                            <thead>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.1); color: var(--text-muted); text-align: left;">
+                                    <th style="padding: 0.4rem 0.5rem;">Metric</th>
+                                    <th style="padding: 0.4rem 0.5rem; text-align: center;">Enabled</th>
+                                    <th style="padding: 0.4rem 0.5rem;">Delta Threshold</th>
+                                    <th style="padding: 0.4rem 0.5rem;">Unit</th>
+                                    <th style="padding: 0.4rem 0.5rem;">Behavior</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Temperature</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-temp" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-temp" step="0.1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">°C</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Humidity</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-hum" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-hum" step="1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">%</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Barometric Pressure</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-press" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-press" step="0.1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">hPa</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Wind Speed</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-wind_speed" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-wind_speed" step="0.5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">m/s</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Wind Gust</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-wind_gust" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-wind_gust" step="0.5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">m/s</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Wind Direction</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-wind_dir" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-wind_dir" step="5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">deg</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Circular shortest arc (calm-gated)</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Precipitation Accumulation</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-precip_cml" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-precip_cml" step="0.1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">mm</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Accumulative step &gt;= threshold</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Precipitation Rate</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-precip_rate" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-precip_rate" step="0.5" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">mm/h</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Solar Illuminance</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-illum" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-illum" step="1000" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">lux</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">Solar Radiation</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-solar_rad" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-solar_rad" step="10" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">W/m²</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 0.4rem 0.5rem; font-weight: 600; color: #fff;">UV Index</td>
+                                    <td style="padding: 0.4rem 0.5rem; text-align: center;"><input type="checkbox" id="wx-en-uv" style="accent-color: #00d2ff; cursor: pointer;"></td>
+                                    <td style="padding: 0.4rem 0.5rem;"><input type="number" id="wx-th-uv" step="1" style="width: 90px; background: rgba(30,30,30,0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.4rem; border-radius: 4px;"></td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">index</td>
+                                    <td style="padding: 0.4rem 0.5rem; color: var(--text-muted);">Delta absolute</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end;">
+                    <button onclick="resetWeatherPolicyBaseline()" style="background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Reset Baseline</button>
+                    <button onclick="resetWeatherPolicyDefaults()" style="background: rgba(255, 193, 7, 0.15); border: 1px solid rgba(255, 193, 7, 0.3); color: #ffc107; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Reset to Defaults</button>
+                    <button onclick="saveWeatherPolicy()" style="background: linear-gradient(135deg, #00d2ff, #007bff); border: none; color: #fff; font-weight: 600; font-size: 0.8rem; padding: 0.45rem 1.25rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Save Policy</button>
+                </div>
+                </div>
+
+                    </div>
+                </details>
+
+                <details id="lora-packets-disclosure" class="wxm-disclosure section-panel">
+                    <summary class="wxm-disclosure-summary">
+                        <span>LoRa Radio Sniffer &amp; Live Packet Log</span>
+                        <span style="margin-inline-start: auto; font-size: 0.74rem; color: var(--text-muted); font-weight: 500; display: inline-flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                            <span>Frames: <span id="rx-total" style="color: #00d2ff; font-weight: 700; font-family: monospace;">0</span></span>
+                            <span>&middot;</span>
+                            <span id="rx-listen-desc" style="color: #00d2ff; font-family: monospace;">-</span>
+                        </span>
+                    </summary>
+                    <div class="wxm-disclosure-body">
+                        <div style="margin-bottom: 0.85rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem;">
+                            <p style="color: var(--text-muted); font-size: 0.82rem; margin: 0;">Real-time LoRa frames demodulated by the local SX1262 transceiver. Only the paired station's data is uplinked.</p>
+                            <div class="packet-filter-bar" style="margin-top: 0;">
+                                <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; margin-right: 0.2rem;">Filter:</span>
+                                <button type="button" id="filter-wxm" class="filter-btn active filter-wxm" onclick="togglePacketFilter('weatherxm')"><span class="filter-dot"></span>WeatherXM P2P</button>
+                                <button type="button" id="filter-ws1001" class="filter-btn active filter-ws1001" onclick="togglePacketFilter('ws1001')"><span class="filter-dot"></span>WS1001</button>
+                                <button type="button" id="filter-ws1300" class="filter-btn active filter-ws1300" onclick="togglePacketFilter('ws1300')"><span class="filter-dot"></span>WS1300</button>
+                                <button type="button" id="filter-meshtastic" class="filter-btn active filter-meshtastic" onclick="togglePacketFilter('meshtastic')"><span class="filter-dot"></span>Meshtastic</button>
+                                <button type="button" id="filter-meshcore" class="filter-btn active filter-meshcore" onclick="togglePacketFilter('meshcore')"><span class="filter-dot"></span>MeshCore</button>
+                                <button type="button" id="filter-other" class="filter-btn active filter-other" onclick="togglePacketFilter('other')"><span class="filter-dot"></span>Other</button>
+                            </div>
+                        </div>
                 <div style="overflow-x: auto; background: rgba(0,0,0,0.25); border-radius: 12px; border: 1px solid var(--card-border); padding: 0.5rem;">
                     <table class="table-packets" style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
                         <thead>
@@ -2596,6 +3176,473 @@ static const char g_dashboard_html[] = R"html(
                         </tbody>
                     </table>
                 </div>
+
+                    </div>
+                </details>
+            </div>
+        </div>
+
+        <!-- AI & Agents View -->
+        <div id="page-ai" class="page-content" style="display: none;">
+            <!-- Section 1: 1-Click Self-Onboarding Prompt & SKILL.md Pack -->
+            <div id="ai-bridge-panel" class="section-panel" style="margin-bottom: 1.25rem; padding: 1.4rem 1.5rem; border-color: rgba(0, 245, 160, 0.28); background: linear-gradient(160deg, rgba(0, 245, 160, 0.04), rgba(16, 22, 36, 0.92));">
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem;">
+                    <div>
+                        <h2 style="font-size: 1.22rem; margin: 0 0 0.25rem 0; border-bottom: none; padding-bottom: 0; display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+                            <span>AI Agent Self-Onboarding &amp; Skill Pack</span>
+                            <span class="badge-slot" style="background: rgba(0, 245, 160, 0.15); color: #00f5a0; font-size: 0.65rem; padding: 0.12rem 0.48rem; border-radius: 4px; font-weight: 700; text-transform: uppercase;">OpenClaw &middot; Claude &middot; Cursor &middot; HA</span>
+                        </h2>
+                        <p style="color: var(--text-muted); font-size: 0.83rem; margin: 0;">
+                            Paste this prompt into OpenClaw, Claude Code, Antigravity, Codex, or Cursor — or drop <code style="color: #00f5a0;">SKILL.md</code> into your agent's skills folder. All live IPs, hardware IDs, and paired station details are pre-filled automatically.
+                        </p>
+                    </div>
+                    <span id="ai-bridge-header-badge" class="badge-slot" style="background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.73rem; padding: 0.24rem 0.6rem; border-radius: 6px;">Local REST Ready</span>
+                </div>
+
+                <pre id="ai-onboard-prompt-text" style="background: rgba(5, 8, 15, 0.78); border: 1px solid rgba(0, 245, 160, 0.22); border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.76rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #d8ffe9; white-space: pre-wrap; max-height: 195px; overflow-y: auto; margin: 0 0 0.9rem 0; line-height: 1.45;"></pre>
+
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;">
+                    <button type="button" id="ai-onboard-copy-btn" onclick="copyTextWithFeedback('ai-onboard-prompt-text', 'ai-onboard-copy-btn', '📋 Copy Prompt for My Agent')" style="background: linear-gradient(135deg, #00f5a0, #00d2ff); color: #051923; font-weight: 700; font-size: 0.8rem; padding: 0.5rem 1.05rem; border-radius: 8px; border: none; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 245, 160, 0.22);">
+                        📋 Copy Prompt for My Agent
+                    </button>
+                    <a href="/SKILL.md?download=1" download="SKILL.md" style="display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(0, 245, 160, 0.13); border: 1px solid rgba(0, 245, 160, 0.38); color: #00f5a0; font-weight: 700; font-size: 0.78rem; padding: 0.46rem 0.9rem; border-radius: 8px; text-decoration: none;">
+                        ⬇️ Download SKILL.md
+                    </a>
+                    <a href="/SKILL.md" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 0.3rem; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text-color); font-weight: 600; font-size: 0.77rem; padding: 0.46rem 0.8rem; border-radius: 8px; text-decoration: none;">
+                        Open /SKILL.md ↗
+                    </a>
+                    <a href="/llms.txt" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 0.3rem; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text-color); font-weight: 600; font-size: 0.77rem; padding: 0.46rem 0.8rem; border-radius: 8px; text-decoration: none;">
+                        Open /llms.txt ↗
+                    </a>
+                </div>
+            </div>
+
+            <!-- Section 2: Platform Integration Sub-Tabs -->
+            <div id="ai-bridge-content" class="section-panel" style="margin-bottom: 1.25rem; padding: 1.25rem 1.5rem;" oninput="g_isAiBridgeEditing = true;">
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.65rem;">
+                    <div>
+                        <h2 style="font-size: 1.15rem; margin: 0 0 0.2rem 0; border-bottom: none; padding-bottom: 0;">Platform Bridges &amp; Ready-to-Use Configs</h2>
+                        <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0;">Choose how your AI agent or smart-home hub connects to this WG1200.</p>
+                    </div>
+                    <button type="button" onclick="saveAiBridgeConfig()" style="background: linear-gradient(135deg, #00f5a0, #00d2ff); border: none; color: #051923; font-weight: 700; font-size: 0.78rem; padding: 0.45rem 1.1rem; border-radius: 7px; cursor: pointer;">
+                        Save AI Bridge Settings
+                    </button>
+                </div>
+
+                <div class="ai-tablist" id="ai-platform-tablist" role="tablist" focusgroup="tablist nomemory" aria-label="AI and Smart Home Platform Integrations">
+                    <button type="button" role="tab" id="ai-ptab-openclaw" aria-selected="true" focusgroupstart onclick="selectAiPlatformTab('openclaw')">🦞 OpenClaw (LAN)</button>
+                    <button type="button" role="tab" id="ai-ptab-mcp" aria-selected="false" onclick="selectAiPlatformTab('mcp')">☁️ Cloud MCP (Claude / Cursor)</button>
+                    <button type="button" role="tab" id="ai-ptab-ha" aria-selected="false" onclick="selectAiPlatformTab('ha')">🏠 Home Assistant (YAML)</button>
+                    <button type="button" role="tab" id="ai-ptab-lan" aria-selected="false" onclick="selectAiPlatformTab('lan')">📷 LAN &amp; Camera Proxy</button>
+                </div>
+
+                <div>
+                    <!-- Tab 1: OpenClaw (LAN) -->
+                    <div role="tabpanel" id="ai-ppanel-openclaw" aria-labelledby="ai-ptab-openclaw">
+                        <div class="ai-tabpanel-inner">
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: start;">
+                                <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.65rem;">
+                                        <div>
+                                            <div style="font-weight: 700; font-size: 0.9rem; color: #00d2ff; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                                                <span>Native OpenClaw Node (v2)</span>
+                                                <span id="ai-oc-status-badge" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--text-muted);">Disabled</span>
+                                            </div>
+                                            <div style="font-size: 0.72rem; color: var(--text-muted);">Ed25519 challenge-response + 2-way <code style="color: #00d2ff;">node.event</code> push</div>
+                                        </div>
+                                        <label class="switch">
+                                            <input type="checkbox" id="ai-oc-enabled" onchange="g_isAiBridgeEditing = true;">
+                                            <span class="slider round"></span>
+                                        </label>
+                                    </div>
+                                    <div style="font-size: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem;">
+                                        <div>
+                                            <label for="ai-oc-uri" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Gateway WebSocket URI (or paste Base64 Setup Code)</label>
+                                            <input type="text" id="ai-oc-uri" placeholder="ws://192.168.1.50:18789" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                        </div>
+                                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                                            <div>
+                                                <label for="ai-oc-token" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Bootstrap Token</label>
+                                                <input type="password" id="ai-oc-token" placeholder="Optional token" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                            </div>
+                                            <div>
+                                                <label for="ai-oc-setup-code" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">One-Step Setup Code</label>
+                                                <input type="text" id="ai-oc-setup-code" placeholder="Base64 JSON code" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #00f5a0; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                            </div>
+                                        </div>
+                                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                                            <div>
+                                                <label for="ai-oc-gust-th" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Auto-Alert Gust (m/s)</label>
+                                                <input type="number" id="ai-oc-gust-th" step="0.5" min="3" max="60" value="15.0" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.32rem 0.5rem; border-radius: 6px;">
+                                            </div>
+                                            <div>
+                                                <label for="ai-oc-rain-th" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Auto-Alert Rain (mm/h)</label>
+                                                <input type="number" id="ai-oc-rain-th" step="0.5" min="1" max="100" value="10.0" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.32rem 0.5rem; border-radius: 6px;">
+                                            </div>
+                                        </div>
+                                        <div style="font-size: 0.71rem; color: var(--text-muted); font-family: monospace; background: rgba(0,0,0,0.28); padding: 0.4rem 0.55rem; border-radius: 6px; word-break: break-all;">
+                                            Node ID: <span id="ai-oc-device-id" style="color: #00d2ff;">-</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem;">
+                                        <span style="font-weight: 700; font-size: 0.84rem; color: #fff;">OpenClaw Host 3-Step Quick Setup</span>
+                                        <button type="button" id="ai-oc-cli-copy-btn" onclick="copyTextWithFeedback('ai-oc-cli-snippet', 'ai-oc-cli-copy-btn', 'Copy CLI')" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.35); font-weight: 600;">Copy CLI</button>
+                                    </div>
+                                    <p style="color: var(--text-muted); font-size: 0.74rem; margin: 0 0 0.55rem 0; line-height: 1.4;">
+                                        Run on your OpenClaw machine (or let your OpenClaw agent self-pair using the prompt above):
+                                    </p>
+                                    <pre id="ai-oc-cli-snippet" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.7rem; font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #bfefff; white-space: pre-wrap; overflow-x: auto; margin: 0; line-height: 1.42;"></pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: Cloud MCP (Claude / Cursor) -->
+                    <div role="tabpanel" id="ai-ppanel-mcp" aria-labelledby="ai-ptab-mcp" hidden="until-found">
+                        <div class="ai-tabpanel-inner">
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: start;">
+                                <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.65rem;">
+                                        <div>
+                                            <div style="font-weight: 700; font-size: 0.9rem; color: #bb86fc; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                                                <span>Cloud MCP / OpenAPI Bridge</span>
+                                                <span id="ai-cb-status-badge" style="font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--text-muted);">Disabled</span>
+                                            </div>
+                                            <div style="font-size: 0.72rem; color: var(--text-muted);">NAT-free outbound WSS tunnel + 480&times;480 JPEG transcoder</div>
+                                        </div>
+                                        <label class="switch">
+                                            <input type="checkbox" id="ai-cb-enabled" onchange="g_isAiBridgeEditing = true;">
+                                            <span class="slider round"></span>
+                                        </label>
+                                    </div>
+                                    <div style="font-size: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem;">
+                                        <div>
+                                            <label for="ai-cb-url" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Cloud Bridge WebSocket URL</label>
+                                            <input type="text" id="ai-cb-url" placeholder="wss://esp.weatherxm.com/ws/device" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                        </div>
+                                        <div>
+                                            <label for="ai-cb-token" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Device Secret Token (auto-filled by 6-digit pairing or custom)</label>
+                                            <input type="password" id="ai-cb-token" placeholder="Paired automatically or enter token" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                        </div>
+                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.2rem; flex-wrap: wrap;">
+                                            <button type="button" onclick="pairCloudAiBridge()" style="background: rgba(187, 134, 252, 0.18); border: 1px solid rgba(187, 134, 252, 0.45); color: #bb86fc; font-weight: 700; font-size: 0.74rem; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">🔑 Generate 6-Digit Pairing Code</button>
+                                            <span id="ai-cb-pair-code-box" style="font-family: monospace; font-size: 0.85rem; font-weight: 700; color: #00f5a0;"></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem;">
+                                        <span style="font-weight: 700; font-size: 0.84rem; color: #fff;">Claude Desktop / Cursor <code style="color: #bb86fc;">mcpServers</code></span>
+                                        <button type="button" id="ai-mcp-copy-btn" onclick="copyTextWithFeedback('ai-mcp-json-snippet', 'ai-mcp-copy-btn', 'Copy JSON')" class="btn-sm-ctrl" style="color: #bb86fc; border-color: rgba(187,134,252,0.4); font-weight: 600;">Copy JSON</button>
+                                    </div>
+                                    <p style="color: var(--text-muted); font-size: 0.74rem; margin: 0 0 0.55rem 0; line-height: 1.4;">
+                                        Generate a 6-digit pairing code to bind your gateway on the remote MCP bridge, then add this block to your MCP client config:
+                                    </p>
+                                    <pre id="ai-mcp-json-snippet" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.7rem; font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9d5ff; white-space: pre-wrap; overflow-x: auto; margin: 0; line-height: 1.42;"></pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab 3: Home Assistant (YAML) -->
+                    <div role="tabpanel" id="ai-ppanel-ha" aria-labelledby="ai-ptab-ha" hidden="until-found">
+                        <div class="ai-tabpanel-inner">
+                            <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem;">
+                                    <div>
+                                        <div style="font-weight: 700; font-size: 0.88rem; color: #fff;">Home Assistant <code style="color: #00f5a0;">configuration.yaml</code> (Pre-Filled with Live IP &amp; Units)</div>
+                                        <div style="font-size: 0.74rem; color: var(--text-muted);">Advertises <code style="color: #00d2ff;">_weatherxm._tcp.local.</code> on mDNS/Zeroconf. Includes local polling weather sensors + 480&times;480 LCD &amp; buzzer <code style="color: #00d2ff;">rest_command</code> services.</div>
+                                    </div>
+                                    <button type="button" id="ai-ha-copy-btn" onclick="copyTextWithFeedback('ai-ha-yaml-snippet', 'ai-ha-copy-btn', 'Copy YAML')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 700;">Copy YAML</button>
+                                </div>
+                                <pre id="ai-ha-yaml-snippet" style="background: rgba(5, 8, 15, 0.82); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.75rem; font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #d1fae5; white-space: pre; overflow-x: auto; max-height: 260px; overflow-y: auto; margin: 0; line-height: 1.42;"></pre>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab 4: LAN & Camera Proxy -->
+                    <div role="tabpanel" id="ai-ppanel-lan" aria-labelledby="ai-ptab-lan" hidden="until-found">
+                        <div class="ai-tabpanel-inner">
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: start;">
+                                <div style="padding: 0.95rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.65rem;">
+                                        <div>
+                                            <div style="font-weight: 700; font-size: 0.9rem; color: #00f5a0;">LAN &amp; Camera Subnet Proxy</div>
+                                            <div style="font-size: 0.72rem; color: var(--text-muted);">RFC1918 subnet guard + mDNS/ARP scanner &amp; JPEG camera relay</div>
+                                        </div>
+                                        <label class="switch">
+                                            <input type="checkbox" id="ai-lan-enabled" onchange="g_isAiBridgeEditing = true;">
+                                            <span class="slider round"></span>
+                                        </label>
+                                    </div>
+                                    <div style="font-size: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem;">
+                                        <div>
+                                            <label for="ai-cam-url" style="color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Default LAN Camera Snapshot URL (JPEG)</label>
+                                            <input type="text" id="ai-cam-url" placeholder="http://192.168.1.80/snap.jpeg" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; font-family: monospace; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                        </div>
+                                        <p style="color: var(--text-muted); font-size: 0.72rem; margin: 0; line-height: 1.4;">
+                                            When enabled, authorized OpenClaw / Cloud MCP agents can discover LAN services and fetch snapshots restricted strictly to this gateway's local IPv4 subnet.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div style="padding: 0.95rem; background: rgba(0,0,0,0.22); border: 1px solid var(--card-border); border-radius: 12px;">
+                                    <div style="font-weight: 700; font-size: 0.84rem; color: #fff; margin-bottom: 0.45rem;">Interactive LAN &amp; Camera Diagnostics</div>
+                                    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem;">
+                                        <button type="button" onclick="runLanDiscoverTest()" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.4); font-weight: 600;">🔍 Discover Subnet Devices</button>
+                                        <button type="button" onclick="testCameraSnapshotOnLcd()" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.4); font-weight: 600;">📷 Test Camera Snapshot on LCD</button>
+                                    </div>
+                                    <pre id="ai-lan-discover-output" style="background: rgba(5, 8, 15, 0.8); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.6rem 0.7rem; font-size: 0.71rem; font-family: monospace; color: var(--text-muted); white-space: pre-wrap; max-height: 140px; overflow-y: auto; margin: 0;">Click "Discover Subnet Devices" to run an mDNS + ARP table scan from the WG1200.</pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 3: 480x480 Live Display & Buzzer Testbench -->
+            <div class="section-panel" style="margin-bottom: 1.5rem; padding: 1.35rem 1.5rem;">
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1rem;">
+                    <div>
+                        <h2 style="font-size: 1.15rem; margin: 0 0 0.2rem 0; border-bottom: none; padding-bottom: 0;">480&times;480 Live Display &amp; Buzzer Testbench</h2>
+                        <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0;">Test agent alert cards, 2-way capacitive touch questions, and buzzer patterns directly on the physical WG1200 screen.</p>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
+                        <button type="button" onclick="triggerAiQuickAction('forecast')" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.35); font-weight: 600;">🌤️ AI Forecast</button>
+                        <button type="button" onclick="triggerAiQuickAction('radar')" class="btn-sm-ctrl" style="color: #bb86fc; border-color: rgba(187,134,252,0.35); font-weight: 600;">🌧️ Rain Radar</button>
+                        <button type="button" onclick="triggerAiQuickAction('camera')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.35); font-weight: 600;">📷 Show Camera</button>
+                        <button type="button" onclick="testAiBuzzer()" class="btn-sm-ctrl" style="color: #ffc107; border-color: rgba(255,193,7,0.35); font-weight: 600;">🔔 Chime Buzzer</button>
+                        <button type="button" onclick="clearAiScreenOverlay()" class="btn-sm-ctrl" style="color: #fff; border-color: rgba(255,255,255,0.22); font-weight: 600;">🧹 Clear Screen</button>
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(240px, 0.85fr); gap: 1.15rem; align-items: start;">
+                    <div style="display: flex; flex-direction: column; gap: 0.9rem;">
+                        <!-- Card Composer -->
+                        <div style="padding: 0.9rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;" oninput="updateTestbenchPreview('card')">
+                            <div style="font-weight: 700; font-size: 0.85rem; color: #00d2ff; margin-bottom: 0.55rem;">1. Push Alert / Info Card (<code style="font-size: 0.74rem;">POST /api/v1/display/card</code>)</div>
+                            <div style="display: grid; grid-template-columns: 1.3fr 0.7fr 0.7fr 0.6fr; gap: 0.45rem; margin-bottom: 0.5rem;">
+                                <div>
+                                    <label for="tb-card-title" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Title</label>
+                                    <input type="text" id="tb-card-title" value="Gust Alert" maxlength="60" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.32rem 0.5rem; border-radius: 6px;">
+                                </div>
+                                <div>
+                                    <label for="tb-card-level" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Severity</label>
+                                    <select id="tb-card-level" onchange="updateTestbenchPreview('card')" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.32rem 0.4rem; border-radius: 6px;">
+                                        <option value="info">info</option>
+                                        <option value="success">success</option>
+                                        <option value="warning" selected>warning</option>
+                                        <option value="critical">critical</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="tb-card-beep" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Buzzer</label>
+                                    <select id="tb-card-beep" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.32rem 0.4rem; border-radius: 6px;">
+                                        <option value="none">none</option>
+                                        <option value="chime" selected>chime</option>
+                                        <option value="beep">beep</option>
+                                        <option value="double">double</option>
+                                        <option value="alert">alert</option>
+                                        <option value="siren">siren</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="tb-card-ttl" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">TTL (s)</label>
+                                    <input type="number" id="tb-card-ttl" value="45" min="5" max="3600" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; padding: 0.32rem 0.4rem; border-radius: 6px;">
+                                </div>
+                            </div>
+                            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                                <input type="text" id="tb-card-body" value="Wind gusts rising on rooftop sensor. Patio umbrella check advised." maxlength="220" style="flex: 1; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.36rem 0.55rem; border-radius: 6px;">
+                                <button type="button" onclick="sendTestbenchCard()" style="background: rgba(0, 210, 255, 0.18); border: 1px solid rgba(0, 210, 255, 0.45); color: #00d2ff; font-weight: 700; font-size: 0.76rem; padding: 0.38rem 0.85rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Send to LCD</button>
+                            </div>
+                        </div>
+
+                        <!-- 2-Way Touch Question Tester -->
+                        <div style="padding: 0.9rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px;" oninput="updateTestbenchPreview('ask')">
+                            <div style="font-weight: 700; font-size: 0.85rem; color: #00f5a0; margin-bottom: 0.55rem;">2. Ask 2-Way Touch Question (<code style="font-size: 0.74rem;">POST /api/v1/display/ask</code>)</div>
+                            <div style="display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 0.45rem; align-items: end;">
+                                <div>
+                                    <label for="tb-ask-prompt" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Question on WG1200 Touchscreen</label>
+                                    <input type="text" id="tb-ask-prompt" value="Retract patio awning now?" maxlength="120" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                </div>
+                                <div>
+                                    <label for="tb-ask-options" style="font-size: 0.71rem; color: var(--text-muted); display: block; margin-bottom: 0.18rem;">Touch Buttons (comma-separated, 2–4)</label>
+                                    <input type="text" id="tb-ask-options" value="Retract, Wait 30m, Ignore" maxlength="90" style="width: 100%; box-sizing: border-box; background: rgba(30,30,30,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.76rem; padding: 0.34rem 0.5rem; border-radius: 6px;">
+                                </div>
+                                <button type="button" id="tb-ask-btn" onclick="sendTestbenchAsk()" style="background: rgba(0, 245, 160, 0.18); border: 1px solid rgba(0, 245, 160, 0.45); color: #00f5a0; font-weight: 700; font-size: 0.76rem; padding: 0.38rem 0.85rem; border-radius: 6px; cursor: pointer; white-space: nowrap;">Ask &amp; Wait (20s)</button>
+                            </div>
+                        </div>
+
+                        <div id="tb-status-msg" style="font-size: 0.76rem; font-family: monospace; color: var(--text-muted); background: rgba(0,0,0,0.28); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem 0.75rem;">
+                            Ready — compose a card or interactive touch question to test on the 480&times;480 display.
+                        </div>
+                    </div>
+
+                    <!-- Live 1:1 Miniature 480x480 LCD Preview -->
+                    <div style="display: flex; flex-direction: column; align-items: center; gap: 0.4rem;">
+                        <div class="lcd-preview-frame" id="tb-lcd-preview">
+                            <div>
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.45rem;">
+                                    <span id="tb-preview-badge" style="font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.12rem 0.42rem; border-radius: 4px; background: rgba(255, 193, 7, 0.2); color: #ffc107;">WARNING</span>
+                                    <span style="font-size: 0.62rem; color: var(--text-muted); font-family: monospace;">480&times;480 IPS</span>
+                                </div>
+                                <div id="tb-preview-title" style="font-size: 0.95rem; font-weight: 800; color: #fff; margin-bottom: 0.35rem; line-height: 1.25;">Gust Alert</div>
+                                <div id="tb-preview-body" style="font-size: 0.74rem; color: #cbd5e1; line-height: 1.4;">Wind gusts rising on rooftop sensor. Patio umbrella check advised.</div>
+                            </div>
+                            <div>
+                                <div id="tb-preview-buttons" style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.45rem;"></div>
+                                <div id="tb-preview-footer" style="font-size: 0.62rem; color: var(--text-muted); border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.3rem; display: flex; justify-content: space-between;">
+                                    <span>WG1200 AI Overlay</span>
+                                    <span>Tap to dismiss</span>
+                                </div>
+                            </div>
+                        </div>
+                        <span style="font-size: 0.68rem; color: var(--text-muted);">Live 1:1 Screen Layout Preview</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- System Settings View -->
+        <div id="page-system" class="page-content" style="display: none;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; align-items: start;">
+                <div class="section-panel" style="margin: 0; padding: 1.5rem;">
+                    <h2 style="font-size: 1.2rem; margin-bottom: 0.5rem; border-bottom: none; padding-bottom: 0;">Network &amp; Cloud Services</h2>
+                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.25rem;">Configure Wi-Fi connectivity, WeatherXM cloud publishing, and storage/developer shortcuts.</p>
+                    <!-- Wi-Fi Control -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.75rem;">
+                        <div>
+                            <div style="font-weight: 600; font-size: 0.9rem;">Wi-Fi Radio</div>
+                            <div style="font-size: 0.75rem; color: var(--text-muted);">Enable/Disable local network transceiver</div>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="wifi-toggle-btn" checked onchange="toggleWifiRadio(this.checked)">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+
+                    <!-- MQTT Control (WeatherXM Cloud) -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.8rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 12px; margin-bottom: 0.75rem;">
+                        <div>
+                            <div style="font-weight: 600; font-size: 0.9rem;">WeatherXM Cloud</div>
+                            <div style="font-size: 0.75rem; color: var(--text-muted);" id="mqtt-toggle-desc">Enable/Disable the upload of weather data to WeatherXM cloud infrastructure</div>
+                        </div>
+                        <label class="switch" id="mqtt-switch-label">
+                            <input type="checkbox" id="mqtt-toggle-btn" onchange="toggleMqttBtn(this.checked)">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+
+
+                    <div style="margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-wrap: wrap; gap: 0.55rem;">
+                        <button type="button" onclick="switchTab('history')" class="btn-sm-ctrl" style="color: #00d2ff; border-color: rgba(0,210,255,0.35); font-weight: 600; padding: 0.38rem 0.75rem;">💾 Manage SD Card Logs &rarr;</button>
+                        <button type="button" onclick="switchTab('docs')" class="btn-sm-ctrl" style="color: #00f5a0; border-color: rgba(0,245,160,0.35); font-weight: 600; padding: 0.38rem 0.75rem;">📖 Open HTTP API Docs &rarr;</button>
+                    </div>
+                </div>
+
+                <!-- Wi-Fi OTA Firmware Update Card & Security -->
+                <div class="section-panel" style="margin: 0; padding: 1.5rem;">
+                    <h2 style="font-size: 1.2rem; margin-bottom: 0.35rem; border-bottom: none; padding-bottom: 0;">Wi-Fi OTA Firmware Update</h2>
+                    <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.75rem;">Upload a firmware binary file (`.bin`) to upgrade the gateway.</p>
+                    <div class="upload-area" id="drop-zone" style="padding: 0.6rem 0.85rem; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                        <div style="text-align: left;">
+                            <div style="font-weight: 600; font-size: 0.82rem;">Drag &amp; Drop binary here</div>
+                            <div style="font-size: 0.7rem; color: var(--text-muted);">or click to browse (.bin)</div>
+                        </div>
+                        <input type="file" id="ota-file" accept=".bin">
+                        <button class="upload-btn" style="font-size: 0.72rem; padding: 0.3rem 0.75rem; border-radius: 6px; white-space: nowrap; pointer-events: none;">Select BIN</button>
+                    </div>
+                    <div class="progress-bar-container" id="progress-container" style="margin-top: 0.5rem;">
+                        <div class="progress-bar" id="progress-fill"></div>
+                    </div>
+                    <div id="ota-status" style="font-size: 0.72rem; margin-top: 0.25rem;">Ready</div>
+
+                    <!-- Display Units (Synchronized with LCD Screen) -->
+                    <div style="margin-top: 1.05rem; padding-top: 0.9rem; border-top: 1px solid rgba(255,255,255,0.08);">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem;">
+                            <h3 style="font-size: 0.95rem; margin: 0; display: flex; align-items: center; gap: 0.45rem;">
+                                Display Units
+                                <span class="badge-slot" style="background: rgba(0, 210, 255, 0.14); color: #00d2ff; font-size: 0.62rem; padding: 0.12rem 0.4rem; border-radius: 4px; font-weight: 700; text-transform: uppercase; margin-bottom: 0;">Web &amp; LCD Sync</span>
+                            </h3>
+                            <span id="unit-sync-status" style="font-size: 0.7rem; color: var(--text-muted);">Synced with LCD</span>
+                        </div>
+                        <p style="color: var(--text-muted); font-size: 0.74rem; margin-top: 0; margin-bottom: 0.65rem;">Changes apply immediately to both the Web UI (cards &amp; charts) and the gateway LCD screen.</p>
+                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
+                                <label for="unit-temp-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Temperature</label>
+                                <select id="unit-temp-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="0">°C (Celsius)</option>
+                                    <option value="1">°F (Fahrenheit)</option>
+                                </select>
+                            </div>
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
+                                <label for="unit-wind-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Wind Speed</label>
+                                <select id="unit-wind-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="0">m/s</option>
+                                    <option value="1">km/h</option>
+                                    <option value="2">mph</option>
+                                    <option value="3">ft/s</option>
+                                    <option value="4">bft</option>
+                                    <option value="5">kn</option>
+                                </select>
+                            </div>
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
+                                <label for="unit-precip-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Precipitation</label>
+                                <select id="unit-precip-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="0">mm</option>
+                                    <option value="1">in</option>
+                                </select>
+                            </div>
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.65rem; background: rgba(255,255,255,0.02); border: 1px solid var(--card-border); border-radius: 8px;">
+                                <label for="unit-press-select" style="font-size: 0.78rem; font-weight: 600; color: var(--text-color);">Pressure</label>
+                                <select id="unit-press-select" onchange="setDisplayUnits()" style="background: rgba(30, 30, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.16); color: #00d2ff; font-size: 0.76rem; font-weight: 600; padding: 0.25rem 0.45rem; border-radius: 6px; outline: none; cursor: pointer;">
+                                    <option value="0">hPa</option>
+                                    <option value="1">mmHg</option>
+                                    <option value="2">inHg</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Local API Security (Disabled / Coming Soon) -->
+                    <div style="margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.06); opacity: 0.5;">
+                        <h3 style="font-size: 0.9rem; margin-top: 0; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.4rem;">
+                            Local API Security
+                            <span class="badge-slot" style="background: rgba(255,193,7,0.1); color: #ffc107; font-size: 0.62rem; padding: 0.1rem 0.35rem; border-radius: 4px; font-weight: 700; text-transform: uppercase; margin-bottom: 0;">Coming Soon</span>
+                        </h3>
+                        <p style="color: var(--text-muted); font-size: 0.72rem; margin-bottom: 0.6rem;">Configure access control for local endpoints and Web Console.</p>
+                        
+                        <!-- Toggle -->
+                        <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.45rem 0.65rem; background: rgba(255,255,255,0.01); border: 1px solid rgba(255,255,255,0.03); border-radius: 8px; margin-bottom: 0.5rem; opacity: 0.5;">
+                            <div>
+                                <div style="font-weight: 600; font-size: 0.8rem; color: rgba(255,255,255,0.7);">Local HTTP API Password</div>
+                                <div style="font-size: 0.68rem; color: var(--text-muted);">Require credentials to authenticate requests</div>
+                            </div>
+                            <label class="switch" style="cursor: not-allowed; margin-left: auto;">
+                                <input type="checkbox" id="local-auth-toggle-btn" disabled style="cursor: not-allowed;">
+                                <span class="slider round" style="background-color: rgba(255,255,255,0.1);"></span>
+                            </label>
+                        </div>
+                        
+                        <!-- Password Input -->
+                        <div style="opacity: 0.5;">
+                            <label style="display: block; font-size: 0.72rem; font-weight: 600; color: rgba(255,255,255,0.7); margin-bottom: 0.25rem;">Define Password</label>
+                            <div style="position: relative; display: flex; align-items: center; width: 100%;">
+                                <input type="password" id="api-passwd-input" value="mypassword123" disabled style="background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; color: rgba(255,255,255,0.4); padding: 0.35rem 2.2rem 0.35rem 0.65rem; font-size: 0.75rem; width: 100%; box-sizing: border-box; cursor: not-allowed;">
+                                <button type="button" disabled style="position: absolute; right: 0.65rem; background: none; border: none; padding: 0; color: rgba(255,255,255,0.3); cursor: not-allowed; display: flex; align-items: center; justify-content: center; width: auto;" onclick="togglePasswordVisibility()">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" class="bi bi-eye" viewBox="0 0 16 16" style="pointer-events: none;">
+                                        <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/>
+                                        <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -2609,6 +3656,25 @@ static const char g_dashboard_html[] = R"html(
                 </p>
 
                 <div class="api-endpoints">
+                    <!-- GET /SKILL.md -->
+                    <div class="api-card" style="border: 1px solid rgba(0, 210, 255, 0.38); border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem; background: rgba(0, 210, 255, 0.04);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem;">
+                            <div style="display: flex; align-items: center; gap: 0.8rem;">
+                                <span class="badge-get" style="background: rgba(0, 210, 255, 0.18); color: #00d2ff; font-weight: 700; font-size: 0.8rem; padding: 0.25rem 0.6rem; border-radius: 6px; text-transform: uppercase;">GET</span>
+                                <code style="font-size: 1.1rem; color: #fff; font-weight: 600; font-family: monospace;">/SKILL.md</code>
+                            </div>
+                            <span style="font-size: 0.8rem; color: #00d2ff; font-weight: 600;">Dynamic Agent Skill Pack</span>
+                        </div>
+                        <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 1rem;">
+                            Dynamically generated YAML-frontmatter Markdown skill file pre-populated with this WG1200's live IP, hardware Gateway ID, paired station, OpenClaw v2 node pairing workflow, and REST API recipes. Append <code style="color: #00f5a0; font-family: monospace;">?download=1</code> to download directly as an attachment.
+                        </p>
+                        <div style="font-weight: 600; font-size: 0.8rem; color: var(--text-color); margin-bottom: 0.4rem;">Example Request:</div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3); border-radius: 8px; padding: 0.6rem 0.8rem; overflow-x: auto; margin-bottom: 0; gap: 1rem;">
+                            <code style="font-size: 0.85rem; color: #e0e0e0; font-family: monospace; white-space: nowrap;">curl -O "http://<span class="api-ip">192.168.1.100</span>/SKILL.md?download=1"</code>
+                            <button onclick="testGet('/SKILL.md')" style="background: rgba(0, 210, 255, 0.15); border: 1px solid rgba(0, 210, 255, 0.35); color: #00d2ff; font-weight: 600; font-size: 0.75rem; padding: 0.3rem 0.75rem; border-radius: 6px; cursor: pointer; transition: all 0.2s; white-space: nowrap; margin-left: auto;">Test (New Tab)</button>
+                        </div>
+                    </div>
+
                     <!-- GET /llms.txt -->
                     <div class="api-card" style="border: 1px solid rgba(0, 245, 160, 0.35); border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem; background: rgba(0, 245, 160, 0.03);">
                         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem;">
@@ -3272,54 +4338,21 @@ static const char g_dashboard_html[] = R"html(
             </div>
         </div>
     </div>
+    </main>
+    </div>
 
     <script>
-        function openAiPromptModal() {
-            const host = window.location.host || '192.168.1.100';
-            const prompt = `I have a WeatherXM weather gateway (WG1200) on my local network at http://${host}.
-Full API reference & JSON schemas: http://${host}/llms.txt
-
-Key HTTP endpoints (no authentication required):
-- GET http://${host}/api/v1/info — gateway identity, Wi-Fi, paired station, RF region, and active units
-- GET http://${host}/api/v1/observations — latest real-time weather observation (add ?buffer=full for 15-min raw buffer)
-- GET http://${host}/api/v1/history — 24-hour historical series (5-min buckets)
-- GET http://${host}/status — complete gateway & RF link diagnostics, pairing state, and weather snapshot
-- GET http://${host}/packet_log — rolling LoRa RF packet log (RX/TX, RSSI/SNR, decoded fields)
-
-Please fetch and read http://${host}/llms.txt to learn all available telemetry, history, diagnostic, mesh (Meshtastic/MeshCore), SD card, and control endpoints, then help me query weather data, diagnose station/RF health, configure the gateway, or build an integration (e.g. scripts, dashboards, or Home Assistant).`;
-
-            const promptEl = document.getElementById('ai-modal-prompt-text');
-            if (promptEl) promptEl.textContent = prompt;
-            
-            const modal = document.getElementById('ai-prompt-modal');
-            if (modal) modal.style.display = 'flex';
-        }
-
-        function closeAiPromptModal() {
-            const modal = document.getElementById('ai-prompt-modal');
-            if (modal) modal.style.display = 'none';
-        }
-
-        function copyAiPrompt() {
-            const promptEl = document.getElementById('ai-modal-prompt-text');
-            if (!promptEl) return;
-            const text = promptEl.textContent || '';
-
+        function copyRawTextWithFeedback(text, btnEl, defaultLabel) {
             const showCopiedFeedback = () => {
-                const btnText = document.getElementById('ai-modal-copy-text');
-                const btn = document.getElementById('ai-modal-copy-btn');
-                if (btnText && btn) {
-                    if (!btn.dataset.origLabel) {
-                        btn.dataset.origLabel = btnText.textContent;
-                    }
-                    btnText.textContent = '✓ Copied!';
-                    btn.style.background = '#00d2ff';
-                    if (btn._copyTimer) clearTimeout(btn._copyTimer);
-                    btn._copyTimer = setTimeout(() => {
-                        btnText.textContent = btn.dataset.origLabel || 'Copy Prompt for AI';
-                        btn.style.background = '#00f5a0';
-                    }, 2500);
+                if (!btnEl) return;
+                if (!btnEl.dataset.origLabel) {
+                    btnEl.dataset.origLabel = defaultLabel || btnEl.textContent.trim();
                 }
+                btnEl.textContent = '✓ Copied!';
+                if (btnEl._copyTimer) clearTimeout(btnEl._copyTimer);
+                btnEl._copyTimer = setTimeout(() => {
+                    btnEl.textContent = defaultLabel || btnEl.dataset.origLabel || 'Copy';
+                }, 2200);
             };
 
             const fallbackCopy = () => {
@@ -3337,23 +4370,7 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
                     ta.setSelectionRange(0, text.length);
                     const ok = document.execCommand('copy');
                     document.body.removeChild(ta);
-                    if (ok) {
-                        showCopiedFeedback();
-                        return;
-                    }
-                } catch (e) {}
-
-                try {
-                    const range = document.createRange();
-                    range.selectNodeContents(promptEl);
-                    const sel = window.getSelection();
-                    sel.removeAllRanges();
-                    sel.addRange(range);
-                    if (document.execCommand('copy')) {
-                        sel.removeAllRanges();
-                        showCopiedFeedback();
-                        return;
-                    }
+                    if (ok) showCopiedFeedback();
                 } catch (e) {}
             };
 
@@ -3362,6 +4379,29 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
             } else {
                 fallbackCopy();
             }
+        }
+
+        function copyTextWithFeedback(sourceElId, btnElId, defaultLabel) {
+            const src = document.getElementById(sourceElId);
+            const btn = document.getElementById(btnElId);
+            if (!src) return;
+            const text = (src.value !== undefined && (src.tagName === 'INPUT' || src.tagName === 'TEXTAREA'))
+                ? src.value
+                : (src.textContent || '');
+            copyRawTextWithFeedback(text, btn, defaultLabel);
+        }
+
+        function openAiPromptModal() {
+            switchTab('ai');
+        }
+
+        function closeAiPromptModal() {
+            const modal = document.getElementById('ai-prompt-modal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function copyAiPrompt() {
+            copyTextWithFeedback('ai-onboard-prompt-text', 'ai-onboard-copy-btn', '📋 Copy Prompt for My Agent');
         }
 
         function testGet(path) {
@@ -3430,29 +4470,134 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
                 });
         }
 
+        async function openMobileDrawer() {
+            const drawer = document.getElementById('mobile-nav-drawer');
+            if (!drawer || drawer.open) return;
+            const scroller = drawer.querySelector('.Drawer-scroller');
+            drawer.showModal();
+            if (scroller) {
+                if (!CSS.supports('scroll-initial-target', 'nearest')) {
+                    scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' });
+                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                }
+                scroller.scrollTo({ left: 0, behavior: 'auto' });
+            }
+        }
+
+        function closeMobileDrawer() {
+            const drawer = document.getElementById('mobile-nav-drawer');
+            if (!drawer || !drawer.open) return;
+            const scroller = drawer.querySelector('.Drawer-scroller');
+            if (scroller) {
+                scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' });
+            } else {
+                drawer.close();
+            }
+        }
+
+        function initMobileNavDrawer() {
+            const drawer = document.getElementById('mobile-nav-drawer');
+            const openBtn = document.getElementById('drawer-open-btn');
+            const closeBtn = document.getElementById('drawer-close-btn');
+            if (drawer && openBtn) {
+                const scroller = drawer.querySelector('.Drawer-scroller');
+                const sheet = drawer.querySelector('.Drawer-sheet');
+                openBtn.addEventListener('click', openMobileDrawer);
+                if (closeBtn) closeBtn.addEventListener('click', closeMobileDrawer);
+
+                if (sheet) {
+                    const visibleThreshold = 1 / Math.max(1, window.innerWidth);
+                    const observer = new IntersectionObserver((entries) => {
+                        const entry = entries.at(-1);
+                        if (!entry) return;
+                        if (entry.intersectionRatio < visibleThreshold) {
+                            if (drawer.open) drawer.close();
+                            openBtn.setAttribute('aria-expanded', 'false');
+                        }
+                        if (entry.intersectionRatio === 1) {
+                            openBtn.setAttribute('aria-expanded', 'true');
+                        }
+                    }, { root: drawer, threshold: [visibleThreshold, 1] });
+                    observer.observe(sheet);
+
+                    if (scroller && !CSS.supports('animation-timeline: scroll()')) {
+                        scroller.addEventListener('scroll', () => {
+                            const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / Math.max(1, sheet.offsetWidth)));
+                            drawer.style.setProperty('--drawer-backdrop', String(ratio));
+                        }, { passive: true });
+                    }
+
+                    drawer.addEventListener('click', (event) => {
+                        if (!sheet.contains(event.target)) closeMobileDrawer();
+                    });
+                }
+
+                drawer.addEventListener('cancel', (event) => {
+                    if (event.cancelable) {
+                        event.preventDefault();
+                        closeMobileDrawer();
+                    }
+                });
+            }
+
+            if (!CSS.supports('container-type', 'scroll-state')) {
+                const bar = document.querySelector('.mobile-topbar');
+                if (bar) {
+                    let lastY = window.scrollY;
+                    window.addEventListener('scroll', () => {
+                        const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+                        const y = Math.max(0, Math.min(window.scrollY, maxY));
+                        if (y === lastY) return;
+                        bar.classList.toggle('is-hidden', y > lastY && y > bar.offsetHeight);
+                        lastY = y;
+                    }, { passive: true });
+                }
+            }
+        }
+
         function switchTab(tabId) {
+            if (tabId === 'settings') tabId = 'station';
+            const pageTitles = {
+                dashboard: 'Dashboard',
+                history: 'History & SD Logs',
+                station: 'Station Settings',
+                ai: 'AI & Agents',
+                system: 'System Settings',
+                docs: 'API Docs'
+            };
+            const targetPage = document.getElementById('page-' + tabId);
+            if (!targetPage) return;
+
             document.querySelectorAll('.page-content').forEach(el => {
                 el.style.display = 'none';
             });
-            document.querySelectorAll('.nav-item').forEach(el => {
-                el.classList.remove('active');
+            targetPage.style.display = 'block';
+
+            document.querySelectorAll('.side-nav-btn, .drawer-nav-btn').forEach(el => {
+                el.removeAttribute('aria-current');
             });
-            
+            const sideBtn = document.getElementById('tab-' + tabId);
+            if (sideBtn) sideBtn.setAttribute('aria-current', 'page');
+            const mobileBtn = document.getElementById('m-tab-' + tabId);
+            if (mobileBtn) mobileBtn.setAttribute('aria-current', 'page');
+
+            const mobileLabel = document.getElementById('mobile-page-label');
+            if (mobileLabel && pageTitles[tabId]) {
+                mobileLabel.textContent = pageTitles[tabId];
+            }
+
             if (tabId === 'dashboard') {
-                document.getElementById('page-dashboard').style.display = 'block';
-                document.getElementById('tab-dashboard').classList.add('active');
                 updateLiveChart();
             } else if (tabId === 'history') {
-                document.getElementById('page-history').style.display = 'block';
-                document.getElementById('tab-history').classList.add('active');
                 initHistoryCharts();
                 if (!g_isScreenless) updateSdCardInfo();
-            } else if (tabId === 'settings') {
-                document.getElementById('page-settings').style.display = 'block';
-                document.getElementById('tab-settings').classList.add('active');
-            } else if (tabId === 'docs') {
-                document.getElementById('page-docs').style.display = 'block';
-                document.getElementById('tab-docs').classList.add('active');
+            } else if (tabId === 'station') {
+                const pktDisc = document.getElementById('lora-packets-disclosure');
+                if (pktDisc && pktDisc.open) updatePackets();
+            } else if (tabId === 'ai') {
+                refreshAiBridgeConfig();
+                if (typeof refreshAiDynamicSnippets === 'function') refreshAiDynamicSnippets();
+                if (typeof updateTestbenchPreview === 'function') updateTestbenchPreview('card');
             }
         }
 
@@ -3576,6 +4721,10 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
                     refreshMeshtastic();
                     refreshMeshcore();
                     refreshWeatherPolicy();
+                    if (!g_aiBridgeLoadedOnce || g_aiBridgeIsOpen) {
+                        g_aiBridgeLoadedOnce = true;
+                        refreshAiBridgeConfig();
+                    }
 
                     const meshtasticRouterBtn = document.getElementById('meshtastic-router-btn');
                     if (meshtasticRouterBtn) {
@@ -3978,7 +5127,7 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
                                 const capStr = data.sd_capacity_gb > 0 ? ` (${Number(data.sd_capacity_gb).toFixed(1)} GB)` : '';
                                 const fsStr = data.sd_fs_type ? ` [${data.sd_fs_type}]` : '';
                                 const reasonStr = data.sd_status_reason || 'Inserted microSD card does not contain a mountable FAT16/FAT32 filesystem.';
-                                sdBannerText.textContent = `microSD card${capStr}${fsStr} cannot be used: ${reasonStr} Open Connections -> SD Card and click "Format SD Card" to initialize it as FAT32. Gateway operation continues normally.`;
+                                sdBannerText.textContent = `microSD card${capStr}${fsStr} cannot be used: ${reasonStr} Open History -> SD Card and click "Format SD Card" to initialize it as FAT32. Gateway operation continues normally.`;
                             }
                             sdBanner.style.display = 'flex';
                         } else {
@@ -4189,6 +5338,43 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
 
                     if (data.fw_version) {
                         document.getElementById('fw-version').textContent = 'v' + data.fw_version;
+                        const sideFw = document.getElementById('sidebar-fw-ver');
+                        if (sideFw) sideFw.textContent = 'v' + data.fw_version;
+                    }
+
+                    // Sync sidebar & mobile drawer identity + station pill + unpaired callout
+                    const sideDevEl = document.getElementById('sidebar-dev-name');
+                    if (sideDevEl) sideDevEl.textContent = data.dev_name || 'WeatherXM WG1200';
+                    const drawerDevEl = document.getElementById('drawer-dev-name');
+                    if (drawerDevEl) drawerDevEl.textContent = data.dev_name || 'WeatherXM WG1200';
+                    const sideIpEl = document.getElementById('sidebar-ip-label');
+                    if (sideIpEl) sideIpEl.textContent = window.location.host || data.wifi_ip || 'LAN';
+
+                    const stationPill = document.getElementById('nav-station-pill');
+                    if (stationPill) {
+                        if (isPaired) {
+                            stationPill.textContent = data.active_link ? 'Online' : 'Waiting';
+                            stationPill.style.background = data.active_link ? 'rgba(0, 245, 160, 0.14)' : 'rgba(255, 193, 7, 0.16)';
+                            stationPill.style.color = data.active_link ? '#00f5a0' : '#ffc107';
+                        } else if (data.scan_active) {
+                            stationPill.textContent = 'Scan';
+                            stationPill.style.background = 'rgba(187, 134, 252, 0.18)';
+                            stationPill.style.color = '#bb86fc';
+                        } else {
+                            stationPill.textContent = 'Unpaired';
+                            stationPill.style.background = 'rgba(255, 183, 77, 0.16)';
+                            stationPill.style.color = '#ffb74d';
+                        }
+                    }
+
+                    const unpairedCallout = document.getElementById('unpaired-dashboard-callout');
+                    if (unpairedCallout) {
+                        unpairedCallout.style.display = (!isPaired && !data.scan_active) ? 'flex' : 'none';
+                    }
+
+                    window.g_gatewayStatusSnap = data;
+                    if (typeof refreshAiDynamicSnippets === 'function') {
+                        refreshAiDynamicSnippets();
                     }
 
                     // Dynamically adapt dashboard headers and card titles depending on screenless vs screen model
@@ -7360,31 +8546,11 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
         }
 
         function updateAdaptiveWeatherPanelState() {
-            const panel = document.getElementById('adaptive-weather-panel');
-            const header = document.getElementById('adaptive-weather-header');
-            const content = document.getElementById('adaptive-weather-content');
-            const chevron = document.getElementById('adaptive-weather-chevron');
             const badge = document.getElementById('wx-policy-station-badge');
             const banner = document.getElementById('adaptive-weather-disabled-banner');
             const inner = document.getElementById('adaptive-weather-inner');
-            if (!panel || !content) return;
-
             const meshActive = isMeshActiveOnGateway();
 
-            // 1. Accordion display: closed by default, opened/closed manually by user
-            if (g_adaptiveWeatherIsOpen) {
-                content.style.display = 'block';
-                if (chevron) chevron.style.transform = 'rotate(0deg)';
-                if (header) header.style.marginBottom = '0.5rem';
-                panel.style.padding = '1.5rem';
-            } else {
-                content.style.display = 'none';
-                if (chevron) chevron.style.transform = 'rotate(-90deg)';
-                if (header) header.style.marginBottom = '0';
-                panel.style.padding = '1rem 1.5rem';
-            }
-
-            // 2. Panel enablement: disabled when mesh features are disabled
             if (!meshActive) {
                 if (banner) banner.style.display = 'flex';
                 if (inner) {
@@ -7427,30 +8593,12 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
         }
 
         function toggleAdaptiveWeatherManual() {
-            g_adaptiveWeatherIsOpen = !g_adaptiveWeatherIsOpen;
-            updateAdaptiveWeatherPanelState();
+            const panel = document.getElementById('adaptive-weather-panel');
+            if (panel) panel.open = !panel.open;
         }
 
         function updateMeshtasticPanelState() {
-            const panel = document.getElementById('meshtastic-panel');
-            const header = document.getElementById('meshtastic-header');
-            const content = document.getElementById('meshtastic-content');
-            const chevron = document.getElementById('meshtastic-chevron');
             const badge = document.getElementById('meshtastic-header-badge');
-            if (!panel || !content) return;
-
-            if (g_meshtasticIsOpen) {
-                content.style.display = 'block';
-                if (chevron) chevron.style.transform = 'rotate(0deg)';
-                if (header) header.style.marginBottom = '0.5rem';
-                panel.style.padding = '1.5rem';
-            } else {
-                content.style.display = 'none';
-                if (chevron) chevron.style.transform = 'rotate(-90deg)';
-                if (header) header.style.marginBottom = '0';
-                panel.style.padding = '1rem 1.5rem';
-            }
-
             const mtToggle = document.getElementById('meshtastic-toggle-btn');
             const isEnabled = mtToggle ? mtToggle.checked : false;
             if (badge) {
@@ -7461,30 +8609,12 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
         }
 
         function toggleMeshtasticPanelManual() {
-            g_meshtasticIsOpen = !g_meshtasticIsOpen;
-            updateMeshtasticPanelState();
+            const panel = document.getElementById('meshtastic-panel');
+            if (panel) panel.open = !panel.open;
         }
 
         function updateMeshcorePanelState() {
-            const panel = document.getElementById('meshcore-panel');
-            const header = document.getElementById('meshcore-header');
-            const content = document.getElementById('meshcore-content');
-            const chevron = document.getElementById('meshcore-chevron');
             const badge = document.getElementById('meshcore-header-badge');
-            if (!panel || !content) return;
-
-            if (g_meshcoreIsOpen) {
-                content.style.display = 'block';
-                if (chevron) chevron.style.transform = 'rotate(0deg)';
-                if (header) header.style.marginBottom = '0.5rem';
-                panel.style.padding = '1.5rem';
-            } else {
-                content.style.display = 'none';
-                if (chevron) chevron.style.transform = 'rotate(-90deg)';
-                if (header) header.style.marginBottom = '0';
-                panel.style.padding = '1rem 1.5rem';
-            }
-
             const mcToggle = document.getElementById('meshcore-gw-toggle-btn');
             const mcFwdToggle = document.getElementById('meshcore-fwd-toggle-btn');
             const isEnabled = !!((mcToggle && mcToggle.checked) || (mcFwdToggle && mcFwdToggle.checked));
@@ -7496,8 +8626,12 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
         }
 
         function toggleMeshcorePanelManual() {
-            g_meshcoreIsOpen = !g_meshcoreIsOpen;
-            updateMeshcorePanelState();
+            const panel = document.getElementById('meshcore-panel');
+            if (panel) panel.open = !panel.open;
+        }
+
+        function meshcoreSendNow() {
+            if (typeof meshcoreGwSendNow === 'function') meshcoreGwSendNow();
         }
 
         let g_isWeatherPolicyEditing = false;
@@ -7625,6 +8759,653 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
                 })
                 .catch(err => {
                     alert(`Failed to reset baseline: ${err.message}`);
+                });
+        }
+
+        let g_aiBridgeIsOpen = true;
+        let g_aiBridgeLoadedOnce = false;
+        let g_isAiBridgeEditing = false;
+
+        function updateAiBridgePanelState(cfg) {
+            if (cfg) {
+                window.g_aiBridgeData = cfg;
+            }
+            const data = cfg || window.g_aiBridgeData;
+            const badge = document.getElementById('ai-bridge-header-badge');
+            const navPill = document.getElementById('nav-ai-pill');
+
+            if (data) {
+                const ocPaired = !!(data.status && data.status.openclaw_paired);
+                const cbConn = !!(data.status && data.status.cloud_bridge_connected);
+                const ocEn = !!(data.config && data.config.openclaw_enabled);
+                const cbEn = !!(data.config && data.config.cloud_bridge_enabled);
+
+                if (badge) {
+                    if (ocPaired && cbConn) {
+                        badge.textContent = 'OpenClaw + Cloud Connected';
+                        badge.style.background = 'rgba(0, 245, 160, 0.15)';
+                        badge.style.color = '#00f5a0';
+                    } else if (ocPaired) {
+                        badge.textContent = 'OpenClaw Connected';
+                        badge.style.background = 'rgba(0, 210, 255, 0.15)';
+                        badge.style.color = '#00d2ff';
+                    } else if (cbConn) {
+                        badge.textContent = 'Cloud Bridge Connected';
+                        badge.style.background = 'rgba(187, 134, 252, 0.15)';
+                        badge.style.color = '#bb86fc';
+                    } else if (ocEn || cbEn) {
+                        badge.textContent = 'Connecting...';
+                        badge.style.background = 'rgba(255, 193, 7, 0.15)';
+                        badge.style.color = '#ffc107';
+                    } else {
+                        badge.textContent = 'Local REST + SKILL Ready';
+                        badge.style.background = 'rgba(0, 245, 160, 0.12)';
+                        badge.style.color = '#00f5a0';
+                    }
+                }
+
+                if (navPill) {
+                    if (ocPaired && cbConn) {
+                        navPill.textContent = 'OC+MCP';
+                        navPill.style.background = 'rgba(0, 245, 160, 0.18)';
+                        navPill.style.color = '#00f5a0';
+                    } else if (ocPaired) {
+                        navPill.textContent = 'OpenClaw';
+                        navPill.style.background = 'rgba(0, 210, 255, 0.18)';
+                        navPill.style.color = '#00d2ff';
+                    } else if (cbConn) {
+                        navPill.textContent = 'Cloud MCP';
+                        navPill.style.background = 'rgba(187, 134, 252, 0.18)';
+                        navPill.style.color = '#bb86fc';
+                    } else if (ocEn || cbEn) {
+                        navPill.textContent = 'Sync';
+                        navPill.style.background = 'rgba(255, 193, 7, 0.18)';
+                        navPill.style.color = '#ffc107';
+                    } else {
+                        navPill.textContent = 'Ready';
+                        navPill.style.background = 'rgba(0, 245, 160, 0.14)';
+                        navPill.style.color = '#00f5a0';
+                    }
+                }
+            }
+
+            if (typeof refreshAiDynamicSnippets === 'function') {
+                refreshAiDynamicSnippets();
+            }
+        }
+
+        function toggleAiBridgeManual() {
+            switchTab('ai');
+        }
+
+        function applyAiBridgeConfig(data) {
+            if (!data) return;
+            updateAiBridgePanelState(data);
+
+            const st = data.status || {};
+            const cfg = data.config || {};
+
+            const ocBadge = document.getElementById('ai-oc-status-badge');
+            if (ocBadge) {
+                if (st.openclaw_paired) {
+                    ocBadge.textContent = 'Paired & Connected';
+                    ocBadge.style.background = 'rgba(0, 245, 160, 0.15)';
+                    ocBadge.style.color = '#00f5a0';
+                } else if (cfg.openclaw_enabled) {
+                    ocBadge.textContent = st.openclaw_state_name || 'Connecting';
+                    ocBadge.style.background = 'rgba(255, 193, 7, 0.15)';
+                    ocBadge.style.color = '#ffc107';
+                } else {
+                    ocBadge.textContent = 'Disabled';
+                    ocBadge.style.background = 'rgba(255, 255, 255, 0.08)';
+                    ocBadge.style.color = 'var(--text-muted)';
+                }
+            }
+
+            const cbBadge = document.getElementById('ai-cb-status-badge');
+            if (cbBadge) {
+                if (st.cloud_bridge_connected) {
+                    cbBadge.textContent = 'Connected';
+                    cbBadge.style.background = 'rgba(0, 245, 160, 0.15)';
+                    cbBadge.style.color = '#00f5a0';
+                } else if (cfg.cloud_bridge_enabled) {
+                    cbBadge.textContent = 'Connecting';
+                    cbBadge.style.background = 'rgba(255, 193, 7, 0.15)';
+                    cbBadge.style.color = '#ffc107';
+                } else {
+                    cbBadge.textContent = 'Disabled';
+                    cbBadge.style.background = 'rgba(255, 255, 255, 0.08)';
+                    cbBadge.style.color = 'var(--text-muted)';
+                }
+            }
+
+            const devIdEl = document.getElementById('ai-oc-device-id');
+            if (devIdEl) {
+                devIdEl.textContent = st.openclaw_device_id || data.gateway_id || '-';
+            }
+
+            const codeBox = document.getElementById('ai-cb-pair-code-box');
+            if (codeBox && st.cloud_pairing_code) {
+                codeBox.textContent = `CODE: ${st.cloud_pairing_code}`;
+            }
+
+            if (g_isAiBridgeEditing) return;
+
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined) el.value = val; };
+            const setChk = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined) el.checked = !!val; };
+
+            setChk('ai-oc-enabled', cfg.openclaw_enabled);
+            setVal('ai-oc-uri', cfg.openclaw_uri || '');
+            setVal('ai-oc-gust-th', cfg.gust_alert_threshold_ms ?? 15.0);
+            setVal('ai-oc-rain-th', cfg.rain_alert_threshold_mmh ?? 10.0);
+            setChk('ai-cb-enabled', cfg.cloud_bridge_enabled);
+            setVal('ai-cb-url', cfg.cloud_bridge_url || 'wss://esp.weatherxm.com/ws/device');
+            setChk('ai-lan-enabled', !!cfg.lan_bridge_enabled);
+            setVal('ai-cam-url', cfg.default_camera_url || '');
+        }
+
+        function refreshAiBridgeConfig() {
+            fetch('/api/v1/ai/config')
+                .then(res => res.json())
+                .then(applyAiBridgeConfig)
+                .catch(() => {});
+        }
+
+        function saveAiBridgeConfig() {
+            const getVal = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+            const getChk = id => { const el = document.getElementById(id); return el ? !!el.checked : false; };
+
+            const payload = {
+                openclaw_enabled: getChk('ai-oc-enabled'),
+                openclaw_uri: getVal('ai-oc-uri'),
+                gust_alert_threshold_ms: parseFloat(getVal('ai-oc-gust-th') || '15.0'),
+                rain_alert_threshold_mmh: parseFloat(getVal('ai-oc-rain-th') || '10.0'),
+                cloud_bridge_enabled: getChk('ai-cb-enabled'),
+                cloud_bridge_url: getVal('ai-cb-url'),
+                lan_bridge_enabled: getChk('ai-lan-enabled'),
+                default_camera_url: getVal('ai-cam-url')
+            };
+            const ocToken = getVal('ai-oc-token');
+            if (ocToken) payload.openclaw_token = ocToken;
+            const ocSetup = getVal('ai-oc-setup-code');
+            if (ocSetup) payload.setup_code = ocSetup;
+            const cbToken = getVal('ai-cb-token');
+            if (cbToken) payload.cloud_bridge_token = cbToken;
+
+            fetch('/api/v1/ai/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            })
+                .then(res => res.json())
+                .then(data => {
+                    g_isAiBridgeEditing = false;
+                    const sEl = document.getElementById('ai-oc-setup-code');
+                    if (sEl) sEl.value = '';
+                    applyAiBridgeConfig(data);
+                    alert('AI Bridge settings saved.');
+                })
+                .catch(err => alert(`Failed to save AI Bridge settings: ${err.message}`));
+        }
+
+        function pairCloudAiBridge() {
+            fetch('/api/v1/ai/cloud_pair', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if (data && data.pairing_code) {
+                        const codeBox = document.getElementById('ai-cb-pair-code-box');
+                        if (codeBox) codeBox.textContent = `CODE: ${data.pairing_code}`;
+                        g_isAiBridgeEditing = false;
+                        refreshAiBridgeConfig();
+                    } else {
+                        alert(data.error || 'Cloud pairing failed');
+                    }
+                })
+                .catch(err => alert(`Cloud pairing request failed: ${err.message}`));
+        }
+
+        function triggerAiQuickAction(actionId) {
+            const stMsg = document.getElementById('tb-status-msg');
+            if (stMsg) {
+                stMsg.style.color = '#00d2ff';
+                stMsg.textContent = `⏳ Triggering '${actionId}' quick action on WG1200 display...`;
+            }
+            fetch(`/api/v1/ai/quick_action?action=${encodeURIComponent(actionId)}`, { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if (stMsg) {
+                        stMsg.style.color = data && data.ok === false ? '#ff5252' : '#00f5a0';
+                        stMsg.textContent = data && data.ok === false
+                            ? `⚠️ Quick action '${actionId}' returned: ${data.error || 'failed'}`
+                            : `✓ Quick action '${actionId}' rendered on 480×480 display.`;
+                    }
+                })
+                .catch(err => {
+                    if (stMsg) {
+                        stMsg.style.color = '#ff5252';
+                        stMsg.textContent = `✗ Quick action failed: ${err.message}`;
+                    }
+                });
+        }
+
+        function clearAiScreenOverlay() {
+            const stMsg = document.getElementById('tb-status-msg');
+            fetch('/api/v1/display/clear', { method: 'POST' })
+                .then(res => res.json())
+                .then(() => {
+                    if (stMsg) {
+                        stMsg.style.color = 'var(--text-muted)';
+                        stMsg.textContent = '✓ Cleared AI overlay — restored normal WG1200 weather home screen.';
+                    }
+                })
+                .catch(() => {});
+        }
+
+        function testAiBuzzer() {
+            const stMsg = document.getElementById('tb-status-msg');
+            fetch('/api/v1/buzzer?pattern=chime', { method: 'POST' })
+                .then(res => res.json())
+                .then(() => {
+                    if (stMsg) {
+                        stMsg.style.color = '#ffc107';
+                        stMsg.textContent = '🔔 Played chime pattern on WG1200 piezo buzzer.';
+                    }
+                })
+                .catch(() => {});
+        }
+
+        const AI_PLATFORM_KEYS = ['openclaw', 'mcp', 'ha', 'lan'];
+
+        function selectAiPlatformTab(selectedKey, focusSelected) {
+            let selectedTabEl = null;
+            AI_PLATFORM_KEYS.forEach(key => {
+                const tab = document.getElementById('ai-ptab-' + key);
+                const panel = document.getElementById('ai-ppanel-' + key);
+                const isSel = (key === selectedKey);
+                if (tab) {
+                    tab.setAttribute('aria-selected', isSel ? 'true' : 'false');
+                    tab.toggleAttribute('focusgroupstart', isSel);
+                    if (!Object.hasOwn(HTMLElement.prototype, 'focusGroup')) {
+                        tab.tabIndex = isSel ? 0 : -1;
+                    }
+                    if (isSel) selectedTabEl = tab;
+                }
+                if (panel) {
+                    panel.hidden = isSel ? false : 'until-found';
+                }
+            });
+            if (selectedTabEl) {
+                if (focusSelected) selectedTabEl.focus();
+                try {
+                    selectedTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+                } catch (_) {
+                    selectedTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }
+            }
+        }
+
+        function initAiPlatformTabs() {
+            const tablist = document.getElementById('ai-platform-tablist');
+            if (!tablist) return;
+
+            AI_PLATFORM_KEYS.forEach(key => {
+                const panel = document.getElementById('ai-ppanel-' + key);
+                if (panel) {
+                    panel.addEventListener('beforematch', () => selectAiPlatformTab(key, false));
+                }
+            });
+
+            if (!CSS.supports('animation-timeline', 'scroll()')) {
+                const first = tablist.firstElementChild;
+                const last = tablist.lastElementChild;
+                if (first && last) {
+                    const edgeObs = new IntersectionObserver(entries => {
+                        for (const { target, intersectionRatio } of entries) {
+                            tablist.classList.toggle(target === first ? 'more-start' : 'more-end', intersectionRatio < 1);
+                        }
+                    }, { root: tablist, threshold: 1, rootMargin: '1px' });
+                    edgeObs.observe(first);
+                    edgeObs.observe(last);
+                }
+            }
+
+            if (!Object.hasOwn(HTMLElement.prototype, 'focusGroup')) {
+                AI_PLATFORM_KEYS.forEach((key, idx) => {
+                    const tab = document.getElementById('ai-ptab-' + key);
+                    if (tab) tab.tabIndex = idx === 0 ? 0 : -1;
+                });
+                import('https://cdn.jsdelivr.net/npm/@microsoft/focusgroup-polyfill/+esm')
+                    .then(mod => { if (mod && typeof mod.polyfill === 'function') mod.polyfill(); })
+                    .catch(() => {});
+
+                tablist.addEventListener('keydown', (e) => {
+                    if (Object.hasOwn(HTMLElement.prototype, 'focusGroup')) return;
+                    const curIdx = AI_PLATFORM_KEYS.findIndex(k => document.getElementById('ai-ptab-' + k) === document.activeElement);
+                    if (curIdx < 0) return;
+                    let nextIdx = -1;
+                    if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % AI_PLATFORM_KEYS.length;
+                    else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + AI_PLATFORM_KEYS.length) % AI_PLATFORM_KEYS.length;
+                    else if (e.key === 'Home') nextIdx = 0;
+                    else if (e.key === 'End') nextIdx = AI_PLATFORM_KEYS.length - 1;
+                    if (nextIdx >= 0) {
+                        e.preventDefault();
+                        selectAiPlatformTab(AI_PLATFORM_KEYS[nextIdx], true);
+                    }
+                });
+            }
+        }
+
+        function refreshAiDynamicSnippets() {
+            const stSnap = window.g_gatewayStatusSnap || {};
+            const aiData = window.g_aiBridgeData || {};
+            const host = window.location.host || stSnap.wifi_ip || '192.168.1.198';
+            const devName = stSnap.dev_name || 'WeatherXM WG1200';
+            const fwVer = stSnap.fw_version ? ('v' + stSnap.fw_version) : 'v0.9.1';
+            const gwId = aiData.gateway_id || (aiData.status && aiData.status.openclaw_device_id) || 'WG1200-ESP32S3';
+            const isPaired = (stSnap.paired_id !== undefined && stSnap.paired_id !== -1);
+            const stationStr = isPaired
+                ? `Paired WS${stSnap.station_type || 1001} (#${stSnap.paired_id}, ${stSnap.active_link ? 'live RF link' : 'awaiting check-in'})`
+                : 'Unpaired (LoRa receiver ready)';
+
+            const promptEl = document.getElementById('ai-onboard-prompt-text');
+            if (promptEl) {
+                promptEl.textContent =
+`I have a WeatherXM WG1200 Smart Weather & AI Display Gateway on my LAN:
+- Base URL: http://${host}
+- Device: ${devName} (${fwVer}) · Hardware ID: ${gwId}
+- Weather Station: ${stationStr}
+- Agent Skill Pack (read first): http://${host}/SKILL.md
+- Full HTTP API Reference: http://${host}/llms.txt
+
+Step 1: Fetch http://${host}/SKILL.md and http://${host}/api/v1/weather to inspect live rooftop weather, 24h rollups, and all 480x480 IPS touch display + buzzer capabilities.
+Step 2 (if you are OpenClaw): Pair this WG1200 as a native 2-way WebSocket node by allowlisting the 12 commands listed in /SKILL.md, POSTing {"openclaw_enabled":true,"openclaw_uri":"ws://<YOUR_OPENCLAW_LAN_IP>:18789/ws/node"} to http://${host}/api/v1/ai/config, and approving the Ed25519 node request via 'openclaw devices list' / 'openclaw devices approve'.
+Step 3: Send a welcome card to the WG1200 screen via POST http://${host}/api/v1/display/card confirming you are connected!`;
+            }
+
+            const ocCliEl = document.getElementById('ai-oc-cli-snippet');
+            if (ocCliEl) {
+                ocCliEl.textContent =
+`# 1. Allowlist WG1200 hardware commands on your OpenClaw Gateway:
+openclaw config set gateway.nodes.commands.allow '["system.info","weather.read","weather.history","buzzer.play","display.draw_image","display.show_card","display.ask_touch","display.ask_status","display.clear","lan.discover","lan.fetch","lan.camera_snapshot"]'
+
+# 2. Point this WG1200 at your OpenClaw Gateway WS endpoint:
+curl -sS -X POST http://${host}/api/v1/ai/config \\
+  -H "Content-Type: application/json" \\
+  -d '{"openclaw_enabled":true,"openclaw_uri":"ws://<OPENCLAW_HOST_IP>:18789/ws/node"}'
+
+# 3. Approve the WG1200 Ed25519 node request on your OpenClaw host:
+openclaw devices list
+openclaw devices approve <requestId>`;
+            }
+
+            const mcpEl = document.getElementById('ai-mcp-json-snippet');
+            if (mcpEl) {
+                const pairCode = (aiData.status && aiData.status.cloud_pairing_code) ? aiData.status.cloud_pairing_code : '<6-DIGIT-CODE>';
+                mcpEl.textContent =
+`{
+  "mcpServers": {
+    "weatherxm-wg1200": {
+      "url": "https://esp.weatherxm.com/mcp",
+      "headers": {
+        "X-WXM-Gateway-Id": "${gwId}",
+        "Authorization": "Bearer <YOUR_BOUND_MCP_TOKEN_FROM_CODE_${pairCode}>"
+      }
+    }
+  }
+}`;
+            }
+
+            const haEl = document.getElementById('ai-ha-yaml-snippet');
+            if (haEl) {
+                const u = window.g_units || { temp: 'C', wind: 'm/s', precip: 'mm', press: 'hPa' };
+                const tUnit = u.temp.startsWith('°') ? u.temp : ('°' + u.temp);
+                haEl.textContent =
+`# WeatherXM WG1200 (${devName}) — Local Polling + 480x480 Display & Buzzer Services
+rest:
+  - resource: "http://${host}/api/v1/observations"
+    scan_interval: 20
+    sensor:
+      - name: "WG1200 Temperature"
+        value_template: "{{ value_json.temperature }}"
+        unit_of_measurement: "${tUnit}"
+        device_class: temperature
+        state_class: measurement
+      - name: "WG1200 Humidity"
+        value_template: "{{ value_json.humidity }}"
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+      - name: "WG1200 Wind Speed"
+        value_template: "{{ value_json.wind_speed }}"
+        unit_of_measurement: "${u.wind}"
+        state_class: measurement
+      - name: "WG1200 Wind Gust"
+        value_template: "{{ value_json.wind_gust }}"
+        unit_of_measurement: "${u.wind}"
+        state_class: measurement
+      - name: "WG1200 Rain Rate"
+        value_template: "{{ value_json.precip_rate }}"
+        unit_of_measurement: "${u.precip}/h"
+        state_class: measurement
+      - name: "WG1200 Pressure"
+        value_template: "{{ value_json.pressure }}"
+        unit_of_measurement: "${u.press}"
+        device_class: atmospheric_pressure
+        state_class: measurement
+
+rest_command:
+  wg1200_card:
+    url: "http://${host}/api/v1/display/card"
+    method: POST
+    content_type: "application/json"
+    payload: '{"title":"{{ title }}","body":"{{ body }}","level":"{{ level | default(\\"info\\") }}","beep":"{{ beep | default(\\"chime\\") }}","ttl_s":{{ ttl_s | default(45) }}}'
+  wg1200_ask:
+    url: "http://${host}/api/v1/display/ask"
+    method: POST
+    content_type: "application/json"
+    payload: '{"title":"Home Assistant","prompt":"{{ prompt }}","options":{{ options | tojson }},"ttl_s":60}'
+  wg1200_buzzer:
+    url: "http://${host}/api/v1/buzzer"
+    method: POST
+    content_type: "application/json"
+    payload: '{"pattern":"{{ pattern | default(\\"chime\\") }}"}'
+  wg1200_clear:
+    url: "http://${host}/api/v1/display/clear"
+    method: POST`;
+            }
+        }
+
+        function updateTestbenchPreview(mode) {
+            const badgeEl = document.getElementById('tb-preview-badge');
+            const titleEl = document.getElementById('tb-preview-title');
+            const bodyEl = document.getElementById('tb-preview-body');
+            const btnsEl = document.getElementById('tb-preview-buttons');
+            const footEl = document.getElementById('tb-preview-footer');
+            if (!badgeEl || !titleEl || !bodyEl || !btnsEl) return;
+
+            if (mode === 'ask') {
+                const prompt = (document.getElementById('tb-ask-prompt')?.value || 'Touch question').trim();
+                const rawOpts = (document.getElementById('tb-ask-options')?.value || 'Yes, No').split(',').map(s => s.trim()).filter(Boolean).slice(0, 4);
+                badgeEl.textContent = 'TOUCH PROMPT';
+                badgeEl.style.background = 'rgba(0, 245, 160, 0.18)';
+                badgeEl.style.color = '#00f5a0';
+                titleEl.textContent = 'Agent Question';
+                bodyEl.textContent = prompt;
+                btnsEl.innerHTML = '';
+                (rawOpts.length ? rawOpts : ['Yes', 'No']).forEach(opt => {
+                    const chip = document.createElement('span');
+                    chip.textContent = opt;
+                    chip.style.cssText = 'flex:1 1 auto;text-align:center;font-size:0.68rem;font-weight:700;padding:0.28rem 0.45rem;border-radius:6px;background:rgba(0,210,255,0.16);border:1px solid rgba(0,210,255,0.4);color:#00d2ff;';
+                    btnsEl.appendChild(chip);
+                });
+                if (footEl) footEl.innerHTML = '<span>WG1200 Touch Input</span><span>Tap button on LCD</span>';
+            } else {
+                const title = (document.getElementById('tb-card-title')?.value || 'Alert').trim();
+                const body = (document.getElementById('tb-card-body')?.value || '').trim();
+                const level = document.getElementById('tb-card-level')?.value || 'info';
+                const ttl = document.getElementById('tb-card-ttl')?.value || '45';
+                const palette = {
+                    info: { bg: 'rgba(56, 189, 248, 0.2)', fg: '#38bdf8' },
+                    success: { bg: 'rgba(16, 185, 129, 0.2)', fg: '#10b981' },
+                    warning: { bg: 'rgba(245, 158, 11, 0.22)', fg: '#f59e0b' },
+                    critical: { bg: 'rgba(239, 68, 68, 0.24)', fg: '#ef4444' }
+                };
+                const p = palette[level] || palette.info;
+                badgeEl.textContent = level.toUpperCase();
+                badgeEl.style.background = p.bg;
+                badgeEl.style.color = p.fg;
+                titleEl.textContent = title || 'Untitled Card';
+                bodyEl.textContent = body || '(Empty body)';
+                btnsEl.innerHTML = '';
+                if (footEl) footEl.innerHTML = `<span>TTL: ${ttl}s</span><span>Tap screen to dismiss</span>`;
+            }
+        }
+
+        function sendTestbenchCard() {
+            updateTestbenchPreview('card');
+            const title = (document.getElementById('tb-card-title')?.value || 'WG1200 Alert').trim();
+            const body = (document.getElementById('tb-card-body')?.value || '').trim();
+            const level = document.getElementById('tb-card-level')?.value || 'info';
+            const beep = document.getElementById('tb-card-beep')?.value || 'none';
+            const ttl_s = parseInt(document.getElementById('tb-card-ttl')?.value || '45', 10) || 45;
+            const stMsg = document.getElementById('tb-status-msg');
+            if (stMsg) {
+                stMsg.style.color = '#00d2ff';
+                stMsg.textContent = '⏳ Sending card overlay to 480×480 display...';
+            }
+            fetch('/api/v1/display/card', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title, body, level, beep, ttl_s })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    if (stMsg) {
+                        if (data && data.ok) {
+                            stMsg.style.color = '#00f5a0';
+                            stMsg.textContent = `✓ Card "${title}" rendered on WG1200 LCD (TTL ${data.ttl_s || ttl_s}s, buzzer: ${beep}).`;
+                        } else {
+                            stMsg.style.color = '#ff5252';
+                            stMsg.textContent = `⚠️ Display error: ${(data && data.error) || 'unknown'}`;
+                        }
+                    }
+                })
+                .catch(err => {
+                    if (stMsg) {
+                        stMsg.style.color = '#ff5252';
+                        stMsg.textContent = `✗ Request failed: ${err.message}`;
+                    }
+                });
+        }
+
+        function sendTestbenchAsk() {
+            updateTestbenchPreview('ask');
+            const prompt = (document.getElementById('tb-ask-prompt')?.value || 'Confirm action?').trim();
+            const opts = (document.getElementById('tb-ask-options')?.value || 'Yes, No')
+                .split(',').map(s => s.trim()).filter(Boolean).slice(0, 4);
+            const btn = document.getElementById('tb-ask-btn');
+            const stMsg = document.getElementById('tb-status-msg');
+            if (btn) btn.disabled = true;
+            if (stMsg) {
+                stMsg.style.color = '#ffc107';
+                stMsg.textContent = '⏳ Touch prompt live on WG1200 LCD — tap an option on the physical screen within 20s...';
+            }
+            fetch('/api/v1/display/ask', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: 'Agent Question',
+                    prompt,
+                    options: opts.length ? opts : ['Yes', 'No'],
+                    ttl_s: 45,
+                    wait_ms: 20000
+                })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    if (btn) btn.disabled = false;
+                    if (!stMsg) return;
+                    if (data && data.status === 'answered') {
+                        stMsg.style.color = '#00f5a0';
+                        stMsg.textContent = `✓ User tapped "${data.selected}" on WG1200 touchscreen! (request_id: ${data.request_id || '-'})`;
+                    } else if (data && data.ok) {
+                        stMsg.style.color = '#ffb74d';
+                        stMsg.textContent = `⏱️ Wait window ended with status="${data.status || 'pending'}" (prompt remains tappable until TTL).`;
+                    } else {
+                        stMsg.style.color = '#ff5252';
+                        stMsg.textContent = `⚠️ Ask failed: ${(data && data.error) || 'unknown'}`;
+                    }
+                })
+                .catch(err => {
+                    if (btn) btn.disabled = false;
+                    if (stMsg) {
+                        stMsg.style.color = '#ff5252';
+                        stMsg.textContent = `✗ Touch ask error: ${err.message}`;
+                    }
+                });
+        }
+
+        function runLanDiscoverTest() {
+            const out = document.getElementById('ai-lan-discover-output');
+            if (out) {
+                out.style.color = '#00d2ff';
+                out.textContent = 'Scanning local IPv4 subnet via mDNS + ARP table...';
+            }
+            fetch('/api/v1/lan/discover?timeout_ms=1500')
+                .then(res => res.json())
+                .then(data => {
+                    if (!out) return;
+                    if (data && data.ok === false) {
+                        out.style.color = '#ffb74d';
+                        out.textContent = `Note: ${data.error || 'LAN proxy disabled'} — enable "LAN & Camera Subnet Proxy" on the left and click "Save AI Bridge Settings" first.`;
+                    } else {
+                        out.style.color = '#d1fae5';
+                        out.textContent = JSON.stringify(data, null, 2);
+                    }
+                })
+                .catch(err => {
+                    if (out) {
+                        out.style.color = '#ff5252';
+                        out.textContent = `LAN scan failed: ${err.message}`;
+                    }
+                });
+        }
+
+        function testCameraSnapshotOnLcd() {
+            const url = (document.getElementById('ai-cam-url')?.value || '').trim();
+            const out = document.getElementById('ai-lan-discover-output');
+            if (!url) {
+                if (out) {
+                    out.style.color = '#ffb74d';
+                    out.textContent = 'Enter a LAN JPEG snapshot URL first (e.g. http://192.168.1.80/snap.jpeg).';
+                }
+                return;
+            }
+            if (out) {
+                out.style.color = '#00d2ff';
+                out.textContent = `Fetching ${url} and decoding onto 480×480 IPS display...`;
+            }
+            fetch('/api/v1/lan/camera_snapshot', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url, title: 'LAN Camera', ttl_s: 45 })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    if (!out) return;
+                    if (data && data.ok) {
+                        out.style.color = '#00f5a0';
+                        out.textContent = `✓ Snapshot rendered on WG1200 screen!\n${JSON.stringify(data, null, 2)}`;
+                    } else {
+                        out.style.color = '#ffb74d';
+                        out.textContent = `Camera snapshot returned: ${(data && data.error) || JSON.stringify(data)}\n(Make sure LAN & Camera Subnet Proxy is saved as enabled and URL returns JPEG.)`;
+                    }
+                })
+                .catch(err => {
+                    if (out) {
+                        out.style.color = '#ff5252';
+                        out.textContent = `Camera test failed: ${err.message}`;
+                    }
                 });
         }
 
@@ -8485,15 +10266,41 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
             }
         });
 
+        const loraPktDisclosure = document.getElementById('lora-packets-disclosure');
+        if (loraPktDisclosure) {
+            loraPktDisclosure.addEventListener('toggle', () => {
+                if (loraPktDisclosure.open) updatePackets();
+            });
+        }
+
         setInterval(updateStats, 20000);
-        setInterval(updatePackets, 3000);
+        setInterval(() => {
+            const stPage = document.getElementById('page-station');
+            const pktDisc = document.getElementById('lora-packets-disclosure');
+            if (stPage && stPage.style.display === 'block' && pktDisc && pktDisc.open) {
+                updatePackets();
+            }
+        }, 3000);
         setInterval(tickScanEta, 1000);
+        initMobileNavDrawer();
+        initAiPlatformTabs();
         updateAdaptiveWeatherPanelState();
         updateMeshtasticPanelState();
         updateMeshcorePanelState();
+        refreshAiDynamicSnippets();
+        updateTestbenchPreview('card');
         updateStats();
-        updatePackets();
+        refreshAiBridgeConfig();
         updateLiveChart();
+
+        function applyUrlHashTab() {
+            const h = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
+            if (h && ['dashboard', 'history', 'station', 'settings', 'ai', 'system', 'docs'].includes(h)) {
+                switchTab(h);
+            }
+        }
+        window.addEventListener('hashchange', applyUrlHashTab);
+        applyUrlHashTab();
 
         setInterval(() => {
             if (document.getElementById('page-dashboard').style.display === 'block') {
@@ -8797,6 +10604,7 @@ Please fetch and read http://${host}/llms.txt to learn all available telemetry, 
 </body>
 </html>
 )html";
+#endif // WXM_KEEP_UNCOMPRESSED_DASHBOARD_HTML
 
 #ifndef CONFIG_SCREENLESS
 // The SD CSV viewer intentionally does all parsing and chart rendering in the
@@ -10536,9 +12344,20 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
   g_last_web_request_ts = Utils::get_tick_sec();
   // Headroom matters here: a truncated /status is malformed JSON, which does not
   // fail loudly - it takes the entire dashboard down with a parse error while the
-  // gateway looks perfectly healthy. Long SSIDs and device names push the tail of
-  // this object around, so keep well clear of the limit and check the result.
-  char json_buf[6144];
+  // gateway looks perfectly healthy. Allocate scratch in PSRAM so /status never
+  // stresses the httpd task stack or internal DMA SRAM.
+  struct StatusScratch {
+    char json_buf[8192];
+    char recent_json[2048];
+    WsHandler::RecentStation recent[RECENT_STATIONS_CAPACITY];
+  };
+  StatusScratch *scratch = (StatusScratch *)psram_prefer_calloc(1, sizeof(StatusScratch));
+  if (!scratch) {
+    httpd_resp_send_500(req);
+    return ESP_ERR_NO_MEM;
+  }
+  HeapFreeGuard scratch_guard(scratch);
+  char (&json_buf)[8192] = scratch->json_buf;
 
   const char *wifi_state_str = "DISCONNECTED";
   switch (Wifi::get_status()) {
@@ -10741,9 +12560,11 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
 
   // Recently seen stations buffer. Serializing them here
   // never touches NVS; Cloud and Local remain the only persistent identities.
-  WsHandler::RecentStation recent[RECENT_STATIONS_CAPACITY] = {};
+  WsHandler::RecentStation (&recent)[RECENT_STATIONS_CAPACITY] = scratch->recent;
   size_t recent_count = WsHandler::get_recent_stations(recent, RECENT_STATIONS_CAPACITY);
-  char recent_json[1536] = "[";
+  char (&recent_json)[2048] = scratch->recent_json;
+  recent_json[0] = '[';
+  recent_json[1] = '\0';
   size_t recent_len = 1;
   uint32_t now_tick_sec = Utils::get_tick_sec();
   for (size_t i = 0; i < recent_count; i++) {
@@ -10816,10 +12637,20 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
   const bool sd_ejected = false;
 #endif
 
+  const Utils::BootDiagnostics &boot_diag = Utils::get_boot_diagnostics();
+  const size_t free_internal_bytes = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  const size_t min_free_internal_bytes = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  const size_t free_dma_bytes = heap_caps_get_free_size(MALLOC_CAP_DMA);
+  const size_t min_free_dma_bytes = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA);
+  const size_t free_psram_bytes = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+
   int status_len = snprintf(
       json_buf, sizeof(json_buf),
       "{\"wifi_status\":\"%s\",\"wifi_ssid\":\"%s\",\"wifi_rssi\":%d,"
       "\"uptime_sec\":%lu,"
+      "\"free_internal_bytes\":%lu,\"min_free_internal_bytes\":%lu,"
+      "\"free_dma_bytes\":%lu,\"min_free_dma_bytes\":%lu,\"free_psram_bytes\":%lu,"
+      "\"reset_reason\":%d,\"controlled_restart\":\"%s\","
       "\"mqtt_status\":\"%s\",\"mqtt_success_count\":%lu,\"mqtt_fail_count\":%lu,"
       "\"packet_reception\":%d,\"activity_status\":\"%s\",\"activity_duration_sec\":%lu,"
       "\"paired_id\":%lu,\"pressure_hpa\":%s,\"fw_version\":\"%s\",\"is_paired\":%s,\"edition\":\"%s\",\"is_open_edition\":%s,"
@@ -10860,7 +12691,13 @@ static esp_err_t get_status_handler(httpd_req_t *req) {
       "\"unit_temp\":\"%s\",\"unit_wind\":\"%s\",\"unit_precip\":\"%s\",\"unit_press\":\"%s\""
       "}}",
       wifi_state_str, Wifi::get_ssid() ? Wifi::get_ssid() : "",
-      Wifi::get_rssi(), (unsigned long)uptime_sec, mqtt_state_str,
+      Wifi::get_rssi(), (unsigned long)uptime_sec,
+      (unsigned long)free_internal_bytes, (unsigned long)min_free_internal_bytes,
+      (unsigned long)free_dma_bytes, (unsigned long)min_free_dma_bytes,
+      (unsigned long)free_psram_bytes,
+      (int)boot_diag.reset_reason,
+      Utils::restart_reason_to_str(boot_diag.controlled_restart_reason),
+      mqtt_state_str,
       (unsigned long)g_tb_success_count,
       (unsigned long)g_tb_fail_count, WsHandler::get_packet_reception(),
       WsHandler::get_activity_status_title(WsHandler::get_activity_status()),
@@ -10977,22 +12814,37 @@ static esp_err_t get_packet_log_handler(httpd_req_t *req) {
   g_last_web_request_ts = Utils::get_tick_sec();
   // Return last 20 packets in JSON list format
   size_t cap = 32768;
-  char *json_buf = (char *)malloc(cap);
+  char *json_buf = (char *)psram_prefer_malloc(cap);
   if (!json_buf) {
     httpd_resp_send_500(req);
     return ESP_ERR_NO_MEM;
   }
+  HeapFreeGuard json_guard(json_buf);
 
   // Entry scratch buffer. Must hold the hex payload (2 * 256 + 1) plus the
   // decoded field blob (1024) plus the JSON scaffolding. The old 1600 byte
   // stack buffer was smaller than its own worst-case inputs.
   const size_t entry_cap = 2048;
-  char *entry = (char *)malloc(entry_cap);
+  char *entry = (char *)psram_prefer_malloc(entry_cap);
   if (!entry) {
-    free(json_buf);
     httpd_resp_send_500(req);
     return ESP_ERR_NO_MEM;
   }
+  HeapFreeGuard entry_guard(entry);
+
+  struct PacketLogLoopScratch {
+    char hex_payload[1024];
+    char decoded_str[1024];
+    WsFields::FieldPack f_pack;
+    WsGps::GpsData g_data;
+  };
+  PacketLogLoopScratch *loop_scratch =
+      (PacketLogLoopScratch *)psram_prefer_calloc(1, sizeof(PacketLogLoopScratch));
+  if (!loop_scratch) {
+    httpd_resp_send_500(req);
+    return ESP_ERR_NO_MEM;
+  }
+  HeapFreeGuard loop_guard(loop_scratch);
 
   strcpy(json_buf, "[");
   size_t len = 1;
@@ -11004,13 +12856,14 @@ static esp_err_t get_packet_log_handler(httpd_req_t *req) {
     for (int i = 0; i < _packet_log_count; i++) {
       LoggedPacket &pkt = _packet_log[idx];
 
-      char hex_payload[1024];
+      char (&hex_payload)[1024] = loop_scratch->hex_payload;
       for (int k = 0; k < pkt.length; k++) {
         sprintf(hex_payload + (k * 2), "%02x", pkt.payload[k]);
       }
       hex_payload[pkt.length * 2] = '\0';
 
-      char decoded_str[1024] = "{}";
+      char (&decoded_str)[1024] = loop_scratch->decoded_str;
+      strcpy(decoded_str, "{}");
       WsBase::MultiStation *active_station = NULL;
       uint32_t station_id_val = 0;
       bool has_station_id = false;
@@ -11025,8 +12878,10 @@ static esp_err_t get_packet_log_handler(httpd_req_t *req) {
       {
         WsCommon::Packet rx_pkt = {.pl = pkt.payload,
                                    .pl_len = (uint8_t)pkt.length};
-        WsFields::FieldPack f_pack = {};
-        WsGps::GpsData g_data = {};
+        WsFields::FieldPack &f_pack = loop_scratch->f_pack;
+        WsGps::GpsData &g_data = loop_scratch->g_data;
+        memset(&f_pack, 0, sizeof(f_pack));
+        memset(&g_data, 0, sizeof(g_data));
         decoded_ok = false;
 
         // Always attribute via full validate/verify/decode, regardless of
@@ -11644,7 +13499,6 @@ static esp_err_t get_packet_log_handler(httpd_req_t *req) {
     }
     xSemaphoreGive(_packet_log_mutex);
   }
-  free(entry);
 
   json_buf[len++] = ']';
   json_buf[len] = '\0';
@@ -11653,7 +13507,6 @@ static esp_err_t get_packet_log_handler(httpd_req_t *req) {
   httpd_resp_set_hdr(req, "Cache-Control",
                      "no-store, no-cache, must-revalidate, max-age=0");
   httpd_resp_send(req, json_buf, len);
-  free(json_buf);
   return ESP_OK;
 }
 
@@ -11709,10 +13562,18 @@ static esp_err_t get_littlefs_file_handler(httpd_req_t *req) {
   }
   
   httpd_resp_set_hdr(req, "Cache-Control", "max-age=31536000, public");
-  
-  char chunk[4096];
+
+  const size_t chunk_sz = 4096;
+  char *chunk = (char *)psram_prefer_malloc(chunk_sz);
+  if (!chunk) {
+    fclose(f);
+    httpd_resp_send_500(req);
+    return ESP_ERR_NO_MEM;
+  }
+  HeapFreeGuard chunk_guard(chunk);
+
   size_t read_bytes;
-  while ((read_bytes = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+  while ((read_bytes = fread(chunk, 1, chunk_sz, f)) > 0) {
     if (httpd_resp_send_chunk(req, chunk, read_bytes) != ESP_OK) {
       fclose(f);
       ESP_LOGE(TAG, "Failed to send chunk");
@@ -11725,11 +13586,47 @@ static esp_err_t get_littlefs_file_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+// GET /api/v1/diagnostics/boot_log
+static esp_err_t api_diagnostics_boot_log_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+  httpd_resp_set_hdr(req, "Cache-Control",
+                     "no-store, no-cache, must-revalidate, max-age=0");
+
+  FILE *f = fopen("/littlefs/boot_diag.log", "r");
+  if (!f) {
+    httpd_resp_sendstr(req, "");
+    return ESP_OK;
+  }
+
+  const size_t chunk_sz = 1024;
+  char *chunk = (char *)psram_prefer_malloc(chunk_sz);
+  if (!chunk) {
+    fclose(f);
+    httpd_resp_send_500(req);
+    return ESP_ERR_NO_MEM;
+  }
+  HeapFreeGuard chunk_guard(chunk);
+
+  size_t n = 0;
+  while ((n = fread(chunk, 1, chunk_sz, f)) > 0) {
+    if (httpd_resp_send_chunk(req, chunk, n) != ESP_OK) {
+      fclose(f);
+      return ESP_FAIL;
+    }
+  }
+  fclose(f);
+  httpd_resp_send_chunk(req, NULL, 0);
+  return ESP_OK;
+}
+
 // GET / index handler
 static esp_err_t get_root_handler(httpd_req_t *req) {
   g_last_web_request_ts = Utils::get_tick_sec();
   httpd_resp_set_type(req, "text/html; charset=utf-8");
 
+#ifdef WXM_KEEP_UNCOMPRESSED_DASHBOARD_HTML
   char accept_encoding[64] = {0};
   if (httpd_req_get_hdr_value_str(req, "Accept-Encoding", accept_encoding, sizeof(accept_encoding)) == ESP_OK &&
       strstr(accept_encoding, "gzip") != NULL) {
@@ -11738,6 +13635,10 @@ static esp_err_t get_root_handler(httpd_req_t *req) {
   } else {
     httpd_resp_send(req, g_dashboard_html, strlen(g_dashboard_html));
   }
+#else
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+  httpd_resp_send(req, (const char *)g_dashboard_html_gz, g_dashboard_html_gz_len);
+#endif
   return ESP_OK;
 }
 
@@ -11749,6 +13650,7 @@ static const char g_llms_txt[] = R"llm(# WeatherXM Gateway (WG1200) Local HTTP A
 ## Agent Operating Guidelines
 
 - **Base URL & Authentication**: Plain HTTP on port `80` (`http://<GATEWAY_IP>`). No authentication, cookies, or API keys are required.
+- **Dynamic Agent Skill Pack**: `GET /SKILL.md` (add `?download=1` for attachment) serves a ready-to-install agent skill pre-populated with this gateway's live IP, Gateway ID, paired station, OpenClaw v2 pairing workflow, and display/touch/buzzer recipes.
 - **CORS**: `Access-Control-Allow-Origin: *` is set on `/llms.txt`, `/api/v1/*`, `/history`, `/live_trends`, and `/sd/*`.
 - **Control Parameters**: `POST` endpoints accept parameters via **URL query string** (e.g., `POST /set_pair_mode?mode=scan&type=1300`). `/api/v1/weather_policy` also accepts a JSON `POST` body.
 - **Units & Null Handling**: Weather observations in `/api/v1/observations`, `/status`, `/api/v1/history`, and `/live_trends` are returned in the gateway's active user units (reported in the `units` object). If no weather packet has been received yet (`"has_weather": false`) or a sensor reading is invalid, numeric fields are serialized as `null`.
@@ -12060,6 +13962,91 @@ rest:
         value_template: "{{ value_json.uv }}"
         state_class: measurement
 ```
+
+## AI Appliance, 480×480 Display Canvas, Buzzer & LAN Bridge API (`/api/v1/*`)
+
+The WG1200 includes a 480×480 RGB565 IPS touchscreen (with 8 MB PSRAM and ROM TJpgDec JPEG decoder), a piezo buzzer, a local subnet scanner/proxy, a native OpenClaw v2 WebSocket node (`esp-openclaw-node`), and a Cloud MCP/REST Bridge client.
+
+### 1. Render 480×480 JPEG Image (`POST /api/v1/display/image`)
+- **Mode A (Raw Binary JPEG)**: Send `Content-Type: image/jpeg` body (up to 256 KB baseline JPEG, scaled automatically via 1/1, 1/2, 1/4, or 1/8 factors into a 480×480 PSRAM canvas) with optional query params `?row=0&ttl_s=60&title=Rain+Radar`.
+  ```bash
+  curl -X POST "http://<GATEWAY_IP>/api/v1/display/image?ttl_s=60&title=Camera" \
+    -H "Content-Type: image/jpeg" --data-binary @snapshot.jpg
+  ```
+- **Mode B (JSON Body — Base64 JPEG or Image URL)**:
+  ```bash
+  curl -X POST "http://<GATEWAY_IP>/api/v1/display/image" \
+    -H "Content-Type: application/json" \
+    -d '{"image_url":"http://192.168.1.80/snap.jpeg","title":"Front Door","ttl_s":45}'
+  ```
+
+### 2. Render Structured Alert / Forecast Card (`POST /api/v1/display/card`)
+Renders a high-contrast LVGL overlay card on the 480×480 display with optional audio cue:
+```bash
+curl -X POST "http://<GATEWAY_IP>/api/v1/display/card" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Storm Alert","body":"Gusts reaching 18.5 m/s from SW. Rain expected in 15 min.","level":"warning","ttl_s":60,"beep":"alert"}'
+```
+- `level`: `"info"` | `"success"` | `"warning"` | `"critical"`
+- `beep`: `"none"` | `"chime"` | `"beep"` | `"double"` | `"alert"` | `"siren"`
+
+### 3. Interactive Touchscreen Question (`POST /api/v1/display/ask` & `GET /api/v1/display/ask_status`)
+Renders a prompt with up to 4 touch buttons on the 480×480 screen.
+- Pass `"wait_ms": 30000` (up to 60000 ms) to block and return the user's touch selection synchronously in the HTTP response, or omit `wait_ms` and poll `GET /api/v1/display/ask_status?request_id=<id>`.
+- Also pushes `{"event":"touch.answer","payload":{"request_id":"...","choice_idx":0,"choice_text":"Yes"}}` immediately to OpenClaw (`node.event`) and the Cloud Bridge.
+```bash
+curl -X POST "http://<GATEWAY_IP>/api/v1/display/ask" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"Rain detected (4.2 mm/h) and garage door is open. Close it?","options":["Close Garage","Ignore"],"ttl_s":60,"wait_ms":30000,"beep":"chime"}'
+```
+
+### 4. Clear Screen Overlay (`POST /api/v1/display/clear`)
+Dismisses any active image, card, or touch prompt overlay and restores the live weather dashboard:
+```bash
+curl -X POST "http://<GATEWAY_IP>/api/v1/display/clear"
+```
+
+### 5. Play Piezo Buzzer Pattern (`POST /api/v1/buzzer`)
+```bash
+curl -X POST "http://<GATEWAY_IP>/api/v1/buzzer" \
+  -H "Content-Type: application/json" \
+  -d '{"pattern":"chime"}'
+```
+- Preset `pattern` values: `"beep"`, `"double"`, `"chime"`, `"alert"`, `"siren"`, or custom `{"freq_hz":2000,"duration_ms":150,"count":2}`.
+
+### 6. LAN Discovery, HTTP Proxy & Camera Snapshot (`/api/v1/lan/*`)
+- `GET /api/v1/lan/discover[?timeout_ms=1500]` — Queries mDNS (`_http._tcp`, `_hap._tcp`, `_home-assistant._tcp`, `_esphomelib._tcp`, `_rtsp._tcp`, `_matter._tcp`) and the LwIP ARP table to list active devices on the gateway's subnet.
+- `POST /api/v1/lan/fetch` — Executes an HTTP request (`GET`/`POST`/`PUT`/`DELETE`) restricted strictly to private RFC1918 LAN IPs or `.local` hosts:
+  ```json
+  {"url":"http://192.168.1.50:8123/api/","method":"GET","headers":{"Authorization":"Bearer ..."}}
+  ```
+- `POST /api/v1/lan/camera_snapshot` — Fetches a JPEG snapshot from a local IP camera (`url` or configured default), renders it on the 480×480 screen (`"draw_on_screen": true`), and optionally returns `"jpeg_b64"` (`"return_b64": true`) for LLM vision inspection.
+
+### 7. AI Bridge Configuration & Pairing (`/api/v1/ai/*`)
+- `GET /api/v1/ai/config` — Returns OpenClaw v2 node status, Cloud Bridge connection status, active overlay status, and configuration.
+- `POST /api/v1/ai/config` — Updates `openclaw_enabled`, `openclaw_uri`, `openclaw_token`, `setup_code` (Base64 OpenClaw setup JSON), `cloud_bridge_enabled`, `cloud_bridge_url`, `cloud_bridge_token`, `lan_bridge_enabled`, `default_camera_url`, `gust_alert_threshold_ms`, `rain_alert_threshold_mmh`.
+- `POST /api/v1/ai/cloud_pair` — Requests a 6-digit pairing code from the Cloud Bridge and displays it on the WG1200 LCD.
+- `POST /api/v1/ai/quick_action?action=forecast|radar|camera|clear` — Triggers an on-screen quick action and emits `ui.quick_action` to connected agents.
+
+### Home Assistant `rest_command` Examples (`configuration.yaml`)
+```yaml
+rest_command:
+  wg1200_show_card:
+    url: "http://<GATEWAY_IP>/api/v1/display/card"
+    method: POST
+    content_type: "application/json"
+    payload: '{"title":"{{ title }}","body":"{{ message }}","level":"{{ level | default(\"info\") }}","ttl_s":{{ ttl | default(45) }},"beep":"{{ beep | default(\"chime\") }}"}'
+  wg1200_show_camera:
+    url: "http://<GATEWAY_IP>/api/v1/lan/camera_snapshot"
+    method: POST
+    content_type: "application/json"
+    payload: '{"url":"{{ camera_url }}","title":"{{ title | default(\"Camera\") }}","ttl_s":30,"draw_on_screen":true}'
+  wg1200_ask_touch:
+    url: "http://<GATEWAY_IP>/api/v1/display/ask"
+    method: POST
+    content_type: "application/json"
+    payload: '{"prompt":"{{ prompt }}","options":{{ options | to_json }},"ttl_s":60,"wait_ms":30000,"beep":"chime"}'
+```
 )llm";
 
 // GET /llms.txt and /llms-full.txt handler
@@ -12068,6 +14055,141 @@ static esp_err_t get_llms_handler(httpd_req_t *req) {
   httpd_resp_set_type(req, "text/plain; charset=utf-8");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
   httpd_resp_send(req, g_llms_txt, strlen(g_llms_txt));
+  return ESP_OK;
+}
+
+// GET /SKILL.md and /skill.md dynamic agent skill pack handler
+static esp_err_t get_skill_md_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+
+  char query[64] = {0};
+  bool as_attachment = false;
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char dl_val[16] = {0};
+    if (httpd_query_key_value(query, "download", dl_val, sizeof(dl_val)) == ESP_OK) {
+      as_attachment = (strcmp(dl_val, "1") == 0 || strcasecmp(dl_val, "true") == 0);
+    }
+  }
+
+  char host_buf[96] = {0};
+  if (httpd_req_get_hdr_value_str(req, "Host", host_buf, sizeof(host_buf)) != ESP_OK ||
+      host_buf[0] == '\0') {
+    const char *ip = Wifi::get_ip_str();
+    snprintf(host_buf, sizeof(host_buf), "%s", (ip && ip[0]) ? ip : "192.168.1.100");
+  }
+  for (size_t i = 0; i < sizeof(host_buf) && host_buf[i] != '\0'; ++i) {
+    char c = host_buf[i];
+    if (c == '\r' || c == '\n' || c == '"' || c == '\'' || c == ' ' || c == '`') {
+      host_buf[i] = '\0';
+      break;
+    }
+  }
+  if (host_buf[0] == '\0') {
+    snprintf(host_buf, sizeof(host_buf), "192.168.1.100");
+  }
+
+  const char *gw_id = MdnsDiscovery::get_stable_gateway_id();
+  const char *dev_name = Settings::get_device_name();
+  bool is_paired = (WsHandler::get_pair_state() == WsHandler::PairState::PAIRED);
+  int64_t paired_id = (WsHandler::get_active_pair_source() == PairSource::PAIR_SOURCE_CLOUD)
+                          ? Settings::get_cloud_ws_id()
+                          : Settings::get_ws_id();
+  int station_type = 0;
+  if (is_paired) {
+    if (WsHandler::get_cur_station() != nullptr) {
+      station_type = (WsHandler::get_cur_station()->TYPE == WsType::WS_TYPE_1001) ? 1001 : 1300;
+    } else {
+      WsType active_t = (WsHandler::get_active_pair_source() == PairSource::PAIR_SOURCE_CLOUD)
+                            ? Settings::get_cloud_ws_type()
+                            : Settings::get_ws_type();
+      station_type = (active_t == WsType::WS_TYPE_1001) ? 1001 : (active_t == WsType::WS_TYPE_1300 ? 1300 : 0);
+    }
+  }
+  AiAppliance::RuntimeStatus ai_rt = AiAppliance::get_runtime_status();
+
+  httpd_resp_set_type(req, "text/markdown; charset=utf-8");
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+  if (as_attachment) {
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"SKILL.md\"");
+  }
+
+  char dyn_chunk[1400];
+  snprintf(
+      dyn_chunk, sizeof(dyn_chunk),
+      "---\n"
+      "name: wg1200-weather-appliance\n"
+      "description: >-\n"
+      "  Query real-time and 24h weather telemetry, render 480x480 cards/JPEG images,\n"
+      "  ask 2-way touchscreen prompts, play piezo alerts, inspect LAN cameras, and\n"
+      "  manage OpenClaw / Cloud MCP / Home Assistant on WeatherXM Gateway WG1200 (%s).\n"
+      "---\n\n"
+      "# WeatherXM WG1200 Weather & AI Appliance Skill\n\n"
+      "## Live Device Context\n\n"
+      "- **Base URL**: `http://%s` (plain HTTP on LAN, no auth required)\n"
+      "- **Device Name**: `%s`\n"
+      "- **Gateway ID**: `%s`\n"
+      "- **Firmware**: `v%s`\n"
+      "- **Paired Weather Station**: `%s` (ID: `%lld`, model: `WS%d`)\n"
+      "- **OpenClaw Node ID**: `%s` (connected: `%s`)\n"
+      "- **Full API Reference**: `http://%s/llms.txt`\n\n",
+      host_buf,
+      host_buf,
+      (dev_name && dev_name[0]) ? dev_name : "WeatherXM WG1200",
+      gw_id ? gw_id : "-",
+      APP_VERSION,
+      is_paired ? "PAIRED" : "UNPAIRED",
+      (long long)paired_id,
+      station_type,
+      ai_rt.openclaw_device_id[0] ? ai_rt.openclaw_device_id : (gw_id ? gw_id : "-"),
+      ai_rt.openclaw_connected ? "true" : "false",
+      host_buf);
+  httpd_resp_sendstr_chunk(req, dyn_chunk);
+
+  snprintf(
+      dyn_chunk, sizeof(dyn_chunk),
+      "## 1. Quick REST Endpoints (`http://%s`)\n\n"
+      "- **Latest weather**: `GET http://%s/api/v1/observations` (add `?buffer=full` for 15-min 20s raw series)\n"
+      "- **24h history (5-min buckets)**: `GET http://%s/api/v1/history`\n"
+      "- **Gateway & RF health**: `GET http://%s/status` and `GET http://%s/api/v1/info`\n"
+      "- **Show 480x480 card**: `POST http://%s/api/v1/display/card` JSON `{\"title\":\"Storm Alert\",\"body\":\"Gusts 18 m/s\",\"level\":\"warning\",\"ttl_s\":60,\"beep\":\"chime\"}` (`level`: `info|success|warning|critical`, `beep`: `none|chime|beep|double|alert|siren`)\n"
+      "- **Render 480x480 JPEG**: `POST http://%s/api/v1/display/image` (`Content-Type: image/jpeg` raw bytes up to 256 KB, or JSON `{\"image_url\":\"http://...\",\"title\":\"Radar\",\"ttl_s\":60}`)\n"
+      "- **Ask 2-way touch question**: `POST http://%s/api/v1/display/ask` JSON `{\"prompt\":\"Close awning?\",\"options\":[\"Close Now\",\"Ignore\"],\"ttl_s\":60,\"wait_ms\":30000,\"beep\":\"chime\"}`\n"
+      "- **Clear screen overlay**: `POST http://%s/api/v1/display/clear`\n"
+      "- **Play piezo buzzer**: `POST http://%s/api/v1/buzzer` JSON `{\"pattern\":\"chime\"}`\n"
+      "- **LAN discovery & camera**: `GET http://%s/api/v1/lan/discover` and `POST http://%s/api/v1/lan/camera_snapshot` JSON `{\"url\":\"http://...\",\"title\":\"Camera\",\"draw_on_screen\":true,\"return_b64\":true}`\n\n",
+      host_buf, host_buf, host_buf, host_buf, host_buf,
+      host_buf, host_buf, host_buf, host_buf, host_buf,
+      host_buf, host_buf);
+  httpd_resp_sendstr_chunk(req, dyn_chunk);
+
+  snprintf(
+      dyn_chunk, sizeof(dyn_chunk),
+      "## 2. Native OpenClaw v2 Node Self-Onboarding\n\n"
+      "To pair this WG1200 directly as a bidirectional Ed25519 OpenClaw v2 node:\n\n"
+      "1. Point the WG1200 to the OpenClaw Gateway WebSocket (`ws://<OPENCLAW_HOST>:18789/ws/node` or Base64 `setup_code`):\n"
+      "   ```bash\n"
+      "   curl -sS -X POST http://%s/api/v1/ai/config \\\n"
+      "     -H 'Content-Type: application/json' \\\n"
+      "     -d '{\"openclaw_enabled\":true,\"openclaw_uri\":\"ws://<OPENCLAW_HOST>:18789/ws/node\",\"openclaw_token\":\"<TOKEN>\"}'\n"
+      "   ```\n"
+      "2. Approve the pending device pairing request on the OpenClaw host:\n"
+      "   ```bash\n"
+      "   openclaw devices list\n"
+      "   openclaw devices approve <requestId>\n"
+      "   ```\n"
+      "3. Allowlist the WG1200's 12 hardware node commands on the OpenClaw Gateway:\n"
+      "   ```bash\n"
+      "   openclaw config set gateway.nodes.commands.allow '[\"system.info\",\"weather.read\",\"weather.history\",\"buzzer.play\",\"display.draw_image\",\"display.show_card\",\"display.ask_touch\",\"display.ask_status\",\"display.clear\",\"lan.discover\",\"lan.fetch\",\"lan.camera_snapshot\"]'\n"
+      "   ```\n"
+      "4. Once connected, the WG1200 also pushes autonomous `node.event` frames (`weather.threshold`, `touch.answer`, `ui.quick_action`).\n\n"
+      "## 3. Operating Guidelines\n\n"
+      "- Always inspect `units` in `/api/v1/observations` before interpreting numeric values (`has_weather: false` means no station packet received yet).\n"
+      "- Keep 480x480 card titles concise (<= 28 chars) and body text <= 220 chars for crisp legibility across the room.\n"
+      "- Read `http://%s/llms.txt` whenever you need full RF/LoRa pairing, Meshtastic/MeshCore, SD CSV, or Home Assistant YAML schemas.\n",
+      host_buf, host_buf);
+  httpd_resp_sendstr_chunk(req, dyn_chunk);
+
+  httpd_resp_sendstr_chunk(req, NULL);
   return ESP_OK;
 }
 
@@ -12081,7 +14203,11 @@ static esp_err_t post_ota_handler(httpd_req_t *req) {
     return ESP_FAIL;
   }
   struct WebOtaLockGuard {
-    ~WebOtaLockGuard() { Submit::unlock_ota(); }
+    WebOtaLockGuard() { AiAppliance::set_ota_active(true); }
+    ~WebOtaLockGuard() {
+      AiAppliance::set_ota_active(false);
+      Submit::unlock_ota();
+    }
   } web_ota_lock_guard;
 
   lv_port_show_ota_screen();
@@ -12110,7 +14236,7 @@ static esp_err_t post_ota_handler(httpd_req_t *req) {
     return ESP_FAIL;
   }
 
-  char *rx_buf = (char *)malloc(4096);
+  char *rx_buf = (char *)psram_prefer_malloc(4096);
   if (!rx_buf) {
     ESP_LOGE(TAG, "Failed to allocate 4KB OTA buffer");
     esp_ota_abort(update_handle);
@@ -12217,8 +14343,8 @@ static esp_err_t post_ota_handler(httpd_req_t *req) {
   ESP_LOGI(TAG, "OTA Update complete. Rebooting...");
   httpd_resp_sendstr(req, "OK");
 
-  vTaskDelay(pdMS_TO_TICKS(1000));
-  Utils::safe_restart(Utils::RestartReason::WEB_OTA_UPDATE);
+  vTaskDelay(pdMS_TO_TICKS(500));
+  Utils::restart(Utils::RestartReason::WEB_OTA_UPDATE);
   return ESP_OK;
 }
 
@@ -14333,6 +16459,503 @@ esp_err_t units_config_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+// ============================================================================
+// AI Appliance, 480x480 Display Canvas, Buzzer & LAN Bridge REST Handlers
+// ============================================================================
+
+static esp_err_t send_cjson_response(
+    httpd_req_t *req,
+    cJSON *json,
+    bool allow_cors = true,
+    const char *http_status = nullptr) {
+  if (http_status != nullptr) {
+    httpd_resp_set_status(req, http_status);
+  }
+  httpd_resp_set_type(req, "application/json; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  if (allow_cors) {
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type, Authorization");
+  }
+  if (json == nullptr) {
+    httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Internal error\"}");
+    return ESP_OK;
+  }
+  char *str = cJSON_PrintUnformatted(json);
+  cJSON_Delete(json);
+  if (str == nullptr) {
+    httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"OOM\"}");
+    return ESP_OK;
+  }
+  httpd_resp_send(req, str, strlen(str));
+  free(str);
+  return ESP_OK;
+}
+
+enum class JsonBodyErr {
+  NONE = 0,
+  TOO_LARGE,
+  TIMEOUT,
+  SOCK_ERR,
+  INVALID_JSON,
+};
+
+static cJSON *read_request_body_json(
+    httpd_req_t *req,
+    size_t max_bytes = 163840,
+    JsonBodyErr *out_err = nullptr) {
+  if (out_err) *out_err = JsonBodyErr::NONE;
+  if (req->content_len == 0) {
+    return cJSON_CreateObject();
+  }
+  if (req->content_len > max_bytes) {
+    if (out_err) *out_err = JsonBodyErr::TOO_LARGE;
+    return nullptr;
+  }
+  char *buf = (char *)heap_caps_malloc(req->content_len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (buf == nullptr) {
+    buf = (char *)malloc(req->content_len + 1);
+  }
+  if (buf == nullptr) {
+    if (out_err) *out_err = JsonBodyErr::TOO_LARGE;
+    return nullptr;
+  }
+  size_t total = 0;
+  int timeouts = 0;
+  while (total < req->content_len) {
+    int r = httpd_req_recv(req, buf + total, req->content_len - total);
+    if (r <= 0) {
+      if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 1) {
+        continue;
+      }
+      free(buf);
+      if (out_err) {
+        *out_err = (r == HTTPD_SOCK_ERR_TIMEOUT) ? JsonBodyErr::TIMEOUT : JsonBodyErr::SOCK_ERR;
+      }
+      return nullptr;
+    }
+    timeouts = 0;
+    total += (size_t)r;
+  }
+  buf[total] = '\0';
+  cJSON *parsed = cJSON_Parse(buf);
+  free(buf);
+  if (parsed == nullptr) {
+    if (out_err) *out_err = JsonBodyErr::INVALID_JSON;
+    return nullptr;
+  }
+  return parsed;
+}
+
+static esp_err_t send_body_read_error(httpd_req_t *req, JsonBodyErr err, bool allow_cors = true) {
+  cJSON *obj = cJSON_CreateObject();
+  cJSON_AddBoolToObject(obj, "ok", false);
+  const char *status = "400 Bad Request";
+  if (err == JsonBodyErr::TOO_LARGE) {
+    status = "413 Payload Too Large";
+    cJSON_AddStringToObject(obj, "error", "payload_too_large");
+  } else if (err == JsonBodyErr::TIMEOUT) {
+    status = "408 Request Timeout";
+    cJSON_AddStringToObject(obj, "error", "request_body_timeout");
+  } else if (err == JsonBodyErr::INVALID_JSON) {
+    status = "400 Bad Request";
+    cJSON_AddStringToObject(obj, "error", "invalid_json_body");
+  } else {
+    status = "400 Bad Request";
+    cJSON_AddStringToObject(obj, "error", "socket_read_error");
+  }
+  return send_cjson_response(req, obj, allow_cors, status);
+}
+
+static esp_err_t api_display_image_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+
+  char content_type[64] = {0};
+  httpd_req_get_hdr_value_str(req, "Content-Type", content_type, sizeof(content_type));
+
+  char query[256] = {0};
+  bool has_query = (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK);
+
+  int row = 0;
+  int ttl_s = 60;
+  char title_decoded[96] = {0};
+  if (has_query) {
+    char param[96] = {0};
+    if (httpd_query_key_value(query, "row", param, sizeof(param)) == ESP_OK) {
+      row = atoi(param);
+    }
+    if (httpd_query_key_value(query, "ttl_s", param, sizeof(param)) == ESP_OK ||
+        httpd_query_key_value(query, "ttl", param, sizeof(param)) == ESP_OK) {
+      ttl_s = atoi(param);
+    }
+    if (httpd_query_key_value(query, "title", param, sizeof(param)) == ESP_OK) {
+      url_decode_inplace(title_decoded, sizeof(title_decoded), param);
+    }
+  }
+
+  // Raw binary JPEG upload mode (Content-Type: image/jpeg or application/octet-stream)
+  if (strcasestr(content_type, "image/jpeg") != nullptr ||
+      strcasestr(content_type, "image/jpg") != nullptr ||
+      strcasestr(content_type, "application/octet-stream") != nullptr) {
+    if (req->content_len == 0 || req->content_len > 262144) {
+      cJSON *err = cJSON_CreateObject();
+      cJSON_AddBoolToObject(err, "ok", false);
+      cJSON_AddStringToObject(err, "error", "Raw JPEG body must be between 1 and 262144 bytes");
+      return send_cjson_response(req, err);
+    }
+    uint8_t *jpeg_buf = (uint8_t *)heap_caps_malloc(req->content_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (jpeg_buf == nullptr) {
+      jpeg_buf = (uint8_t *)malloc(req->content_len);
+    }
+    if (jpeg_buf == nullptr) {
+      cJSON *err = cJSON_CreateObject();
+      cJSON_AddBoolToObject(err, "ok", false);
+      cJSON_AddStringToObject(err, "error", "Out of PSRAM for JPEG upload");
+      return send_cjson_response(req, err);
+    }
+    size_t received = 0;
+    int timeouts = 0;
+    while (received < req->content_len) {
+      int r = httpd_req_recv(req, (char *)(jpeg_buf + received), req->content_len - received);
+      if (r <= 0) {
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 1) continue;
+        free(jpeg_buf);
+        cJSON *err = cJSON_CreateObject();
+        cJSON_AddBoolToObject(err, "ok", false);
+        cJSON_AddStringToObject(err, "error", "Socket error or timeout receiving JPEG body");
+        return send_cjson_response(req, err, true,
+                                   (r == HTTPD_SOCK_ERR_TIMEOUT) ? "408 Request Timeout" : "400 Bad Request");
+      }
+      timeouts = 0;
+      received += (size_t)r;
+    }
+    cJSON *res = AiAppliance::action_display_draw_image_bytes(jpeg_buf, received, row, ttl_s, title_decoded);
+    free(jpeg_buf);
+    return send_cjson_response(req, res);
+  }
+
+  // JSON body or query-parameter mode
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 262144, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr);
+  }
+  if (has_query) {
+    char param[192] = {0};
+    if (!cJSON_GetObjectItem(body, "image_url") &&
+        (httpd_query_key_value(query, "image_url", param, sizeof(param)) == ESP_OK ||
+         httpd_query_key_value(query, "url", param, sizeof(param)) == ESP_OK)) {
+      char dec[192] = {0};
+      url_decode_inplace(dec, sizeof(dec), param);
+      cJSON_AddStringToObject(body, "image_url", dec);
+    }
+    if (!cJSON_GetObjectItem(body, "row_offset")) cJSON_AddNumberToObject(body, "row_offset", row);
+    if (!cJSON_GetObjectItem(body, "ttl_s")) cJSON_AddNumberToObject(body, "ttl_s", ttl_s);
+    if (!cJSON_GetObjectItem(body, "title") && title_decoded[0] != '\0') {
+      cJSON_AddStringToObject(body, "title", title_decoded);
+    }
+  }
+  cJSON *res = AiAppliance::action_display_draw_image(body);
+  cJSON_Delete(body);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_display_card_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 16384, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr);
+  }
+
+  char query[512] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char param[256] = {0};
+    if (!cJSON_GetObjectItem(body, "title") && httpd_query_key_value(query, "title", param, sizeof(param)) == ESP_OK) {
+      char dec[128] = {0};
+      url_decode_inplace(dec, sizeof(dec), param);
+      cJSON_AddStringToObject(body, "title", dec);
+    }
+    if (!cJSON_GetObjectItem(body, "body") &&
+        (httpd_query_key_value(query, "body", param, sizeof(param)) == ESP_OK ||
+         httpd_query_key_value(query, "message", param, sizeof(param)) == ESP_OK)) {
+      char dec[256] = {0};
+      url_decode_inplace(dec, sizeof(dec), param);
+      cJSON_AddStringToObject(body, "body", dec);
+    }
+    if (!cJSON_GetObjectItem(body, "level") && httpd_query_key_value(query, "level", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddStringToObject(body, "level", param);
+    }
+    if (!cJSON_GetObjectItem(body, "ttl_s") && httpd_query_key_value(query, "ttl_s", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(body, "ttl_s", atoi(param));
+    }
+    if (!cJSON_GetObjectItem(body, "beep") && httpd_query_key_value(query, "beep", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddStringToObject(body, "beep", param);
+    }
+  }
+  cJSON *res = AiAppliance::action_display_show_card(body);
+  cJSON_Delete(body);
+  return send_cjson_response(req, res);
+}
+
+static void api_ask_async_complete_cb(cJSON *status_json, void *user_ctx) {
+  httpd_req_t *async_req = static_cast<httpd_req_t *>(user_ctx);
+  if (async_req == nullptr) {
+    if (status_json != nullptr) cJSON_Delete(status_json);
+    return;
+  }
+  send_cjson_response(async_req, status_json);
+  httpd_req_async_handler_complete(async_req);
+}
+
+static esp_err_t api_display_ask_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 16384, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr);
+  }
+
+  char query[512] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char param[256] = {0};
+    if (!cJSON_GetObjectItem(body, "prompt") && httpd_query_key_value(query, "prompt", param, sizeof(param)) == ESP_OK) {
+      char dec[256] = {0};
+      url_decode_inplace(dec, sizeof(dec), param);
+      cJSON_AddStringToObject(body, "prompt", dec);
+    }
+    if (!cJSON_GetObjectItem(body, "ttl_s") && httpd_query_key_value(query, "ttl_s", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(body, "ttl_s", atoi(param));
+    }
+    if (!cJSON_GetObjectItem(body, "wait_ms") && httpd_query_key_value(query, "wait_ms", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(body, "wait_ms", atoi(param));
+    }
+    if (!cJSON_GetObjectItem(body, "wait_ms") && httpd_query_key_value(query, "wait", param, sizeof(param)) == ESP_OK) {
+      if (strcmp(param, "1") == 0 || strcasecmp(param, "true") == 0) {
+        cJSON_AddNumberToObject(body, "wait_ms", 30000);
+      }
+    }
+    if (!cJSON_GetObjectItem(body, "request_id") && httpd_query_key_value(query, "request_id", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddStringToObject(body, "request_id", param);
+    }
+  }
+  uint32_t wait_ms = 0;
+  cJSON *j_wait_bool = cJSON_GetObjectItem(body, "wait");
+  if (cJSON_IsTrue(j_wait_bool)) {
+    wait_ms = 30000;
+  }
+  cJSON *j_wait = cJSON_GetObjectItem(body, "wait_ms");
+  if (cJSON_IsNumber(j_wait) && j_wait->valuedouble > 0) {
+    wait_ms = (uint32_t)j_wait->valuedouble;
+  }
+
+  if (wait_ms > 0) {
+    httpd_req_t *async_req = nullptr;
+    if (httpd_req_async_handler_begin(req, &async_req) == ESP_OK && async_req != nullptr) {
+      bool async_started = false;
+      cJSON *imm = AiAppliance::action_display_ask_touch_async(
+          body, wait_ms, api_ask_async_complete_cb, async_req, &async_started);
+      cJSON_Delete(body);
+      if (!async_started) {
+        send_cjson_response(async_req, imm);
+        httpd_req_async_handler_complete(async_req);
+      }
+      return ESP_OK;
+    }
+    // Fallback to immediate non-blocking response if async socket pool is full
+    wait_ms = 0;
+  }
+
+  cJSON *res = AiAppliance::action_display_ask_touch(body, 0);
+  cJSON_Delete(body);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_display_ask_status_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  char query[128] = {0};
+  char req_id[48] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    httpd_query_key_value(query, "request_id", req_id, sizeof(req_id));
+  }
+  cJSON *res = AiAppliance::action_display_ask_status(req_id[0] ? req_id : nullptr);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_display_clear_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  cJSON *res = AiAppliance::action_display_clear();
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_buzzer_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 4096, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr);
+  }
+
+  char query[256] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char param[32] = {0};
+    if (!cJSON_GetObjectItem(body, "pattern") && httpd_query_key_value(query, "pattern", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddStringToObject(body, "pattern", param);
+    }
+    if (!cJSON_GetObjectItem(body, "duration_ms") && httpd_query_key_value(query, "duration_ms", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(body, "duration_ms", atoi(param));
+    }
+    if (!cJSON_GetObjectItem(body, "count") && httpd_query_key_value(query, "count", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(body, "count", atoi(param));
+    }
+  }
+  cJSON *res = AiAppliance::action_buzzer_play(body);
+  cJSON_Delete(body);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_lan_discover_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  cJSON *params = cJSON_CreateObject();
+  char query[128] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char param[32] = {0};
+    if (httpd_query_key_value(query, "timeout_ms", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(params, "timeout_ms", atoi(param));
+    }
+  }
+  cJSON *res = AiAppliance::action_lan_discover(params);
+  cJSON_Delete(params);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_lan_fetch_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 32768, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr);
+  }
+  char query[256] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char param[192] = {0};
+    if (!cJSON_GetObjectItem(body, "url") && httpd_query_key_value(query, "url", param, sizeof(param)) == ESP_OK) {
+      char dec[192] = {0};
+      url_decode_inplace(dec, sizeof(dec), param);
+      cJSON_AddStringToObject(body, "url", dec);
+    }
+  }
+  cJSON *res = AiAppliance::action_lan_fetch(body);
+  cJSON_Delete(body);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_lan_camera_snapshot_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 8192, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr);
+  }
+  char query[256] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char param[192] = {0};
+    if (!cJSON_GetObjectItem(body, "url") && httpd_query_key_value(query, "url", param, sizeof(param)) == ESP_OK) {
+      char dec[192] = {0};
+      url_decode_inplace(dec, sizeof(dec), param);
+      cJSON_AddStringToObject(body, "url", dec);
+    }
+    if (!cJSON_GetObjectItem(body, "title") && httpd_query_key_value(query, "title", param, sizeof(param)) == ESP_OK) {
+      char dec[96] = {0};
+      url_decode_inplace(dec, sizeof(dec), param);
+      cJSON_AddStringToObject(body, "title", dec);
+    }
+    if (!cJSON_GetObjectItem(body, "ttl_s") && httpd_query_key_value(query, "ttl_s", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(body, "ttl_s", atoi(param));
+    }
+    if (!cJSON_GetObjectItem(body, "return_b64") && httpd_query_key_value(query, "return_b64", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddBoolToObject(body, "return_b64", strcmp(param, "1") == 0 || strcasecmp(param, "true") == 0);
+    }
+  }
+  cJSON *res = AiAppliance::action_lan_camera_snapshot(body);
+  cJSON_Delete(body);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_ai_weather_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  return send_cjson_response(req, AiAppliance::action_weather_read());
+}
+
+static esp_err_t api_ai_weather_history_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  cJSON *params = cJSON_CreateObject();
+  char query[128] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char param[32] = {0};
+    if (httpd_query_key_value(query, "limit", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(params, "limit", atoi(param));
+    } else if (httpd_query_key_value(query, "points", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddNumberToObject(params, "points", atoi(param));
+    }
+    if (httpd_query_key_value(query, "window", param, sizeof(param)) == ESP_OK) {
+      cJSON_AddStringToObject(params, "window", param);
+    }
+  }
+  cJSON *res = AiAppliance::action_weather_history(params);
+  cJSON_Delete(params);
+  return send_cjson_response(req, res);
+}
+
+static esp_err_t api_ai_config_get_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  return send_cjson_response(req, AiAppliance::get_config_json(), false);
+}
+
+static esp_err_t api_ai_config_post_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  if (req->content_len == 0) {
+    cJSON *err = cJSON_CreateObject();
+    cJSON_AddBoolToObject(err, "ok", false);
+    cJSON_AddStringToObject(err, "error", "json_body_required");
+    return send_cjson_response(req, err, false, "400 Bad Request");
+  }
+  JsonBodyErr berr = JsonBodyErr::NONE;
+  cJSON *body = read_request_body_json(req, 8192, &berr);
+  if (body == nullptr) {
+    return send_body_read_error(req, berr, false);
+  }
+  cJSON *res = AiAppliance::update_config_json(body, nullptr);
+  cJSON_Delete(body);
+  return send_cjson_response(req, res, false);
+}
+
+static esp_err_t api_ai_quick_action_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  char action[32] = {0};
+  char query[128] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    httpd_query_key_value(query, "action", action, sizeof(action));
+  }
+  if (action[0] == '\0') {
+    cJSON *body = read_request_body_json(req, 1024);
+    if (body) {
+      cJSON *ja = cJSON_GetObjectItem(body, "action");
+      if (cJSON_IsString(ja) && ja->valuestring) {
+        snprintf(action, sizeof(action), "%s", ja->valuestring);
+      }
+      cJSON_Delete(body);
+    }
+  }
+  return send_cjson_response(req, AiAppliance::trigger_quick_action(action[0] ? action : "forecast"));
+}
+
+static esp_err_t api_ai_cloud_pair_handler(httpd_req_t *req) {
+  g_last_web_request_ts = Utils::get_tick_sec();
+  return send_cjson_response(req, AiAppliance::initiate_cloud_pairing(), false);
+}
+
 esp_err_t start() {
   if (_server_handle != NULL) {
     return ESP_OK;
@@ -14345,10 +16968,10 @@ esp_err_t start() {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = 80;
   config.ctrl_port = 32768;
-  config.max_uri_handlers = 84;
+  config.max_uri_handlers = 112;
   config.lru_purge_enable = true;
   config.task_priority = 6;
-  config.stack_size = 16384;
+  config.stack_size = 20480;
   config.max_open_sockets = 7;
   config.backlog_conn = 8;
   config.recv_wait_timeout = 10;
@@ -14397,6 +17020,18 @@ esp_err_t start() {
                                    .handler = get_llms_handler,
                                    .user_ctx = NULL};
   httpd_register_uri_handler(_server_handle, &uri_llms_full_txt);
+
+  httpd_uri_t uri_skill_md = {.uri = "/SKILL.md",
+                              .method = HTTP_GET,
+                              .handler = get_skill_md_handler,
+                              .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_skill_md);
+
+  httpd_uri_t uri_skill_lower_md = {.uri = "/skill.md",
+                                    .method = HTTP_GET,
+                                    .handler = get_skill_md_handler,
+                                    .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_skill_lower_md);
 
   httpd_uri_t uri_packet_log = {.uri = "/packet_log",
                                 .method = HTTP_GET,
@@ -14729,6 +17364,102 @@ esp_err_t start() {
                                  .handler = get_history_handler,
                                  .user_ctx = NULL};
   httpd_register_uri_handler(_server_handle, &uri_api_history);
+
+  httpd_uri_t uri_api_weather = {.uri = "/api/v1/weather",
+                                 .method = HTTP_GET,
+                                 .handler = api_ai_weather_handler,
+                                 .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_weather);
+
+  httpd_uri_t uri_api_weather_hist = {.uri = "/api/v1/weather/history",
+                                      .method = HTTP_GET,
+                                      .handler = api_ai_weather_history_handler,
+                                      .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_weather_hist);
+
+  httpd_uri_t uri_api_display_image = {.uri = "/api/v1/display/image",
+                                       .method = HTTP_POST,
+                                       .handler = api_display_image_handler,
+                                       .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_display_image);
+
+  httpd_uri_t uri_api_display_card = {.uri = "/api/v1/display/card",
+                                      .method = HTTP_POST,
+                                      .handler = api_display_card_handler,
+                                      .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_display_card);
+
+  httpd_uri_t uri_api_display_ask = {.uri = "/api/v1/display/ask",
+                                     .method = HTTP_POST,
+                                     .handler = api_display_ask_handler,
+                                     .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_display_ask);
+
+  httpd_uri_t uri_api_display_ask_status = {.uri = "/api/v1/display/ask_status",
+                                            .method = HTTP_GET,
+                                            .handler = api_display_ask_status_handler,
+                                            .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_display_ask_status);
+
+  httpd_uri_t uri_api_display_clear = {.uri = "/api/v1/display/clear",
+                                       .method = HTTP_POST,
+                                       .handler = api_display_clear_handler,
+                                       .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_display_clear);
+
+  httpd_uri_t uri_api_buzzer = {.uri = "/api/v1/buzzer",
+                                .method = HTTP_POST,
+                                .handler = api_buzzer_handler,
+                                .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_buzzer);
+
+  httpd_uri_t uri_api_lan_discover = {.uri = "/api/v1/lan/discover",
+                                      .method = HTTP_GET,
+                                      .handler = api_lan_discover_handler,
+                                      .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_lan_discover);
+
+  httpd_uri_t uri_api_lan_fetch = {.uri = "/api/v1/lan/fetch",
+                                   .method = HTTP_POST,
+                                   .handler = api_lan_fetch_handler,
+                                   .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_lan_fetch);
+
+  httpd_uri_t uri_api_lan_cam = {.uri = "/api/v1/lan/camera_snapshot",
+                                 .method = HTTP_POST,
+                                 .handler = api_lan_camera_snapshot_handler,
+                                 .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_lan_cam);
+
+  httpd_uri_t uri_api_ai_cfg_get = {.uri = "/api/v1/ai/config",
+                                    .method = HTTP_GET,
+                                    .handler = api_ai_config_get_handler,
+                                    .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_ai_cfg_get);
+
+  httpd_uri_t uri_api_ai_cfg_post = {.uri = "/api/v1/ai/config",
+                                     .method = HTTP_POST,
+                                     .handler = api_ai_config_post_handler,
+                                     .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_ai_cfg_post);
+
+  httpd_uri_t uri_api_ai_quick = {.uri = "/api/v1/ai/quick_action",
+                                  .method = HTTP_POST,
+                                  .handler = api_ai_quick_action_handler,
+                                  .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_ai_quick);
+
+  httpd_uri_t uri_api_ai_pair = {.uri = "/api/v1/ai/cloud_pair",
+                                 .method = HTTP_POST,
+                                 .handler = api_ai_cloud_pair_handler,
+                                 .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_ai_pair);
+
+  httpd_uri_t uri_api_diag_boot = {.uri = "/api/v1/diagnostics/boot_log",
+                                   .method = HTTP_GET,
+                                   .handler = api_diagnostics_boot_log_handler,
+                                   .user_ctx = NULL};
+  httpd_register_uri_handler(_server_handle, &uri_api_diag_boot);
 
   return ESP_OK;
 }

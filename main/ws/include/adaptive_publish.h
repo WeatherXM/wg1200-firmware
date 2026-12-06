@@ -273,41 +273,40 @@ namespace AdaptivePublish
     }
 
     /* ---- Default policy initialisation ------------------------------ */
-    inline void default_policy(WeatherChangePolicy *p) {
-        if (!p) return;
-        memset(p, 0, sizeof(*p));
-        p->version                 = POLICY_VERSION;
-        p->event_cooldown_sec      = 300;
-        p->event_budget_per_hour   = 6;
-        p->rain_state_changes      = true;
-        p->wind_dir_calm_gate_ms   = 3.0f;
-        p->rain_on_threshold_mmh   = 0.2f;
-        p->rain_off_threshold_mmh  = 0.0f;
+    inline constexpr WeatherChangePolicy default_policy() {
+        WeatherChangePolicy p = {};
+        p.version                 = POLICY_VERSION;
+        p.event_cooldown_sec      = 300;
+        p.event_budget_per_hour   = 6;
+        p.rain_state_changes      = true;
+        p.wind_dir_calm_gate_ms   = 3.0f;
+        p.rain_on_threshold_mmh   = 0.2f;
+        p.rain_off_threshold_mmh  = 0.0f;
 
-        p->thresholds[VAR_TEMPERATURE]       = 2.0f;      // degC
-        p->thresholds[VAR_HUMIDITY]          = 10.0f;     // %RH
-        p->thresholds[VAR_PRESSURE]          = 3.0f;      // hPa
-        p->thresholds[VAR_WIND_SPEED]        = 3.0f;      // m/s
-        p->thresholds[VAR_WIND_GUST]         = 5.0f;      // m/s
-        p->thresholds[VAR_WIND_DIRECTION]    = 45.0f;     // deg
-        p->thresholds[VAR_PRECIP_CUMULATIVE] = 0.5f;      // mm
-        p->thresholds[VAR_PRECIP_RATE]       = 2.0f;      // mm/h
-        p->thresholds[VAR_ILLUMINANCE]       = 25000.0f;  // lux
-        p->thresholds[VAR_SOLAR_RADIATION]   = 200.0f;    // W/m2
-        p->thresholds[VAR_UV_INDEX]          = 2.0f;
+        p.thresholds[VAR_TEMPERATURE]       = 2.0f;      // degC
+        p.thresholds[VAR_HUMIDITY]          = 10.0f;     // %RH
+        p.thresholds[VAR_PRESSURE]          = 3.0f;      // hPa
+        p.thresholds[VAR_WIND_SPEED]        = 3.0f;      // m/s
+        p.thresholds[VAR_WIND_GUST]         = 5.0f;      // m/s
+        p.thresholds[VAR_WIND_DIRECTION]    = 45.0f;     // deg
+        p.thresholds[VAR_PRECIP_CUMULATIVE] = 0.5f;      // mm
+        p.thresholds[VAR_PRECIP_RATE]       = 2.0f;      // mm/h
+        p.thresholds[VAR_ILLUMINANCE]       = 25000.0f;  // lux
+        p.thresholds[VAR_SOLAR_RADIATION]   = 200.0f;    // W/m2
+        p.thresholds[VAR_UV_INDEX]          = 2.0f;
 
         /* Real weather variables enabled by default; diurnal variables disabled */
-        p->enabled_mask =
+        p.enabled_mask =
             (1u << VAR_TEMPERATURE)       | (1u << VAR_HUMIDITY) |
             (1u << VAR_PRESSURE)          | (1u << VAR_WIND_SPEED) |
             (1u << VAR_WIND_GUST)         | (1u << VAR_WIND_DIRECTION) |
             (1u << VAR_PRECIP_CUMULATIVE) | (1u << VAR_PRECIP_RATE);
+        return p;
     }
 
-    inline WeatherChangePolicy default_policy() {
-        WeatherChangePolicy p;
-        default_policy(&p);
-        return p;
+    inline void default_policy(WeatherChangePolicy *p) {
+        if (!p) return;
+        *p = default_policy();
     }
 
     /* ---- Reset baseline --------------------------------------------- */

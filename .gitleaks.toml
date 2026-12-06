@@ -1,0 +1,32 @@
+title = "WeatherXM Public WG1200 Firmware Secret Guard"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "wxm-internal-repo-reference"
+description = "Internal WeatherXM repository or infrastructure reference"
+regex = '''(?i)(WG1400-internal|factory\.weatherxm\.com|hil\.weatherxm\.com|kv-wxm-[a-z0-9-]+|secrets/wg1200_secure_boot)'''
+tags = ["weatherxm", "internal"]
+
+[[rules]]
+id = "wxm-private-key-header"
+description = "Private key PEM block must never be committed to public firmware repo"
+regex = '''-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'''
+tags = ["weatherxm", "key"]
+
+[allowlist]
+description = "Public WeatherXM dummy/open-edition keys and documentation"
+paths = [
+  '''\.gitleaks\.toml$''',
+  '''main/ws/supported/ws_1001/include/ws_1001_keys\.h(\.template)?$''',
+  '''main/ws/supported/ws_1300/include/ws_1300_keys\.h(\.template)?$''',
+  '''docs/images/''',
+  '''main/uPlot\.''',
+  '''main/ws/include/dashboard_html_gz\.h$''',
+  '''(^|/)managed_components/''',
+  '''(^|/)\.pio/''',
+]
+regexes = [
+  '''^00112233445566778899aabbccddeeff$''',
+]

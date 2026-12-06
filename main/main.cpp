@@ -28,6 +28,7 @@
 #include "ws/include/ws_handler.h"
 #include "ws/include/web_server.h"
 #include "ws/include/mesh_telemetry.h"
+#include "ws/include/ai_appliance.h"
 #include "esp_littlefs.h"
 #include "esp_partition.h"
 #include "esp_system.h"
@@ -541,6 +542,8 @@ extern "C" void app_main()
 		Submit::init();
 		ESP_LOGI(TAG, "Boot step: initializing MeshTelemetry...");
 		MeshTelemetry::init();
+		ESP_LOGI(TAG, "Boot step: initializing AiAppliance...");
+		AiAppliance::init();
 
 #ifdef CONFIG_SCREENLESS
 		// Start network scheduler task, TB MQTT, and Submit task under screenless mode

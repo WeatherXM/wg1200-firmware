@@ -541,7 +541,14 @@ bool build_gps_metadata_record(const GpsMetadataEvent &event,
 bool ensure_sd_mounted(char *error, size_t error_len)
 {
     struct stat st = {};
-    if (stat("/sdcard", &st) == 0 && S_ISDIR(st.st_mode)) {
+#ifndef CONFIG_SCREENLESS
+    bsp_spi_lock();
+#endif
+    const int stat_rc = stat("/sdcard", &st);
+#ifndef CONFIG_SCREENLESS
+    bsp_spi_unlock();
+#endif
+    if (stat_rc == 0 && S_ISDIR(st.st_mode)) {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_sd_is_mounted = true;
         s_sd_mount_backoff_sec = SD_MOUNT_BACKOFF_INITIAL_SEC;
@@ -1154,7 +1161,14 @@ bool can_attempt_sd_write()
         return true;
     }
     struct stat st = {};
-    if (stat("/sdcard", &st) == 0 && S_ISDIR(st.st_mode)) {
+#ifndef CONFIG_SCREENLESS
+    bsp_spi_lock();
+#endif
+    const int stat_rc = stat("/sdcard", &st);
+#ifndef CONFIG_SCREENLESS
+    bsp_spi_unlock();
+#endif
+    if (stat_rc == 0 && S_ISDIR(st.st_mode)) {
         s_sd_is_mounted = true;
         s_sd_next_mount_tick_sec = 0;
         s_sd_next_mount_ts = 0;
@@ -1985,7 +1999,9 @@ bool is_sd_mounted()
         return false;
     }
     struct stat st = {};
+    bsp_spi_lock();
     const bool mounted = stat("/sdcard", &st) == 0 && S_ISDIR(st.st_mode);
+    bsp_spi_unlock();
     std::lock_guard<std::mutex> lock(s_mutex);
     s_sd_is_mounted = mounted;
     return mounted;

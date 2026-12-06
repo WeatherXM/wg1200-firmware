@@ -1,6 +1,7 @@
 #include "ws/include/remote_observation_queue.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include <string.h>
 
@@ -17,12 +18,12 @@ struct DedupEntry
 };
 
 static SemaphoreHandle_t _queue_mutex = NULL;
-static RemoteObservation _queue[QUEUE_CAPACITY] = {};
+EXT_RAM_BSS_ATTR static RemoteObservation _queue[QUEUE_CAPACITY];
 static size_t _head = 0;
 static size_t _tail = 0;
 static size_t _count = 0;
 
-static DedupEntry _dedup_history[DEDUP_HISTORY_CAPACITY] = {};
+EXT_RAM_BSS_ATTR static DedupEntry _dedup_history[DEDUP_HISTORY_CAPACITY];
 static size_t _dedup_idx = 0;
 
 static uint16_t compute_crc16(const uint8_t *data, size_t len)

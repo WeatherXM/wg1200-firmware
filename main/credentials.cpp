@@ -229,7 +229,7 @@ struct KeygenTaskParams {
 	bool success;
 };
 
-static void generate_credentials_task(void *pvParameters)
+[[maybe_unused]] static void generate_credentials_task(void *pvParameters)
 {
 	ESP_LOGI(TAG, "Entering generate_credentials_task with ample stack...");
 	KeygenTaskParams *params = (KeygenTaskParams *)pvParameters;
@@ -391,12 +391,14 @@ RetResult init()
 			vTaskDelay(pdMS_TO_TICKS(1000));
 			Utils::restart(Utils::RestartReason::CREDENTIAL_PROVISIONING);
 #else
-			ESP_LOGE(TAG, "Loading credentials failed! Falling back to mock credentials for testing...");
-			_dev_serial[0] = 0x00; _dev_serial[1] = 0x11; _dev_serial[2] = 0x22;
-			_dev_serial[3] = 0x33; _dev_serial[4] = 0x44; _dev_serial[5] = 0x55;
-			_dev_serial[6] = 0x66; _dev_serial[7] = 0x77; _dev_serial[8] = 0x88;
-			_dev_serial[9] = 0x99;
-			strcpy(_dev_serial_str, "00:11:22:33:44:55:66:77:88:99");
+			ESP_LOGE(TAG, "Loading credentials failed! Preserving hardware serial if loaded; disabling cert/DS...");
+			if (_dev_serial_str[0] == '\0') {
+				_dev_serial[0] = 0x00; _dev_serial[1] = 0x11; _dev_serial[2] = 0x22;
+				_dev_serial[3] = 0x33; _dev_serial[4] = 0x44; _dev_serial[5] = 0x55;
+				_dev_serial[6] = 0x66; _dev_serial[7] = 0x77; _dev_serial[8] = 0x88;
+				_dev_serial[9] = 0x99;
+				strcpy(_dev_serial_str, "00:11:22:33:44:55:66:77:88:99");
+			}
 			_dev_cert = (char *)"";
 			_dev_cert_length = 0;
 			_ds_ctx = NULL;
@@ -881,6 +883,10 @@ RetResult load_dev_credentials()
 	RetResult ds_res = load_ds_ctx();
 
 	if (cert_res != RET_OK || ds_res != RET_OK) {
+#ifdef CONFIG_WXM_PRODUCTION_BURN_EFUSES
+		ESP_LOGE(TAG, "Hardware secure cert loading failed on production build (Cert: %d, DS: %d). Refusing software virtual credential fallback.", cert_res, ds_res);
+		failed = true;
+#else
 		ESP_LOGW(TAG, "Hardware secure cert loading failed (Cert: %d, DS: %d). Falling back to software virtual credentials...", cert_res, ds_res);
 
 		_ds_ctx = NULL; // No DS context for software fallback
@@ -971,6 +977,7 @@ RetResult load_dev_credentials()
 		} else {
 			failed = true;
 		}
+#endif
 	}
 
 	return failed ? RET_ERROR : RET_OK;

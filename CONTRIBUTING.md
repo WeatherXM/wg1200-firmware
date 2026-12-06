@@ -17,7 +17,7 @@ Please be respectful, constructive, and collaborative in all communications, iss
 * Check existing GitHub Issues before submitting a new bug report.
 * When reporting issues, please include:
   * Firmware version and commit hash
-  * Hardware target (e.g. WG1200 standard, Seeed XIAO ESP32-S3, LilyGO)
+  * Hardware target (e.g. WG1200 D1 / D2 or ESP32-S3 QEMU simulator)
   * Serial monitor logs (`pio run -e wg1200_open -t monitor`)
   * Steps to reproduce the issue
 * **Security Issues**: Please do **NOT** open public issues for security vulnerabilities. Follow our [Security Policy](SECURITY.md).
