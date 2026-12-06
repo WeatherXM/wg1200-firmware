@@ -14,6 +14,41 @@ This repository contains the open-source firmware for the **WeatherXM WG1200 Gat
 
 ---
 
+<!-- RELEASE_SUMMARY_START -->
+## What's New in `v0.9.3` (2026-12-06)
+
+> **Latest Release:** [`v0.9.3`](https://github.com/WeatherXM/wg1200-firmware/releases/tag/v0.9.3) · **Web Flasher (signed builds):** [flasher.weatherxm.com](https://flasher.weatherxm.com) · **Full History:** [`CHANGELOG.md`](CHANGELOG.md)
+
+Includes the experimental 0.9.2 Web Console and AI changes; the previous stable release was 0.9.1.
+
+#### Web Console and touchscreen
+- Weather-first Home, Station & Radio Hub and a unified Control Center reorganize readings, station discovery, channel scanning, wind units and device settings. TFT and Web views share Branding v1.2 weather colors; the Web Console adds light/dark themes and the active tab title. The TFT rain footer shows daily rate and maximum.
+- The AI Assistants tab separates connection methods with instant toggles. The Display Testbench previews layouts, chimes the buzzer, and pushes a live AI nowcast or custom prompt to the screen.
+
+#### AI connections
+- Cloud MCP bridge protocol 2 supports OAuth onboarding, a copyable MCP URL and unpairing. Start at **Settings → Connect AI** on the touchscreen for a pairing code; the QR overlay can be dismissed and expires. The Connected AI Assistants roster shows active clients and lets you revoke one without unpairing the others.
+- Cloud `display.draw_image` fetches images over HTTPS only, and the Cloud bridge device token is sent in the `Authorization` header instead of the WebSocket URL query. A gateway paired on 0.9.1 stays paired after the update.
+- AI Forecast uses the FACT-selected quick action and cached location. OpenClaw routes autonomous requests by session, logs gateway acknowledgments, clears spent setup codes and avoids unnecessary reconnects on unchanged settings. Updated LAN/camera and Home Assistant setup examples.
+
+#### Station and connectivity fixes
+- Restored the five-phase station-loss fallback and automatic re-latch. The REST API now returns the correct wind direction and station battery status for WS1001/WS1300.
+- Clean builds keep WebSocket task stacks in PSRAM. TLS now verifies Cloudflare's cross-signed GTS Root R4 chains, in debug builds as well as release.
+- The Cloud bridge WebSocket task classifies incoming messages without building a JSON tree in internal RAM, refuses messages over 64 KB before buffering them, and a stalled pairing write now fails after 5 s instead of blocking.
+
+#### Open Edition and Proof of Location
+- ThingsBoard can declare a locked gateway Open Edition with the shared attribute `open_edition` (JSON bool). The value is stored in NVS (`tb_open_ed`), applies without a reboot and is written only when it changes. A response without the key, or with a non-bool value, leaves the stored value alone.
+- `Settings::is_open_edition()` is now true for an Open build, an unlocked gateway (`EFUSE_BLK_KEY5 != 0`) or a ThingsBoard-declared one. The new `Settings::is_unlocked()` and `wxm_is_unlocked_efuse()` report the eFuse state alone. "Share data" (`/toggle_mqtt`) follows `is_open_edition()`.
+- `/status` and `/api/v1/info` report `is_unlocked` next to `edition` and `is_open_edition`.
+- A `pol_reason` of `UNLOCKED_OPEN_EDITION`, or any reason this firmware does not know, now shows "Location not Verified" instead of the green "Location Verified" tile.
+
+#### Fixed — internal DMA SRAM headroom (`free_dma_bytes` 15 KB -> 92 KB, AI-enabled units 11.5 KB -> 83 KB)
+- **LVGL heap moved to PSRAM (`components/lvgl/wxm_lv_mem.h`, `CONFIG_LV_MEM_CUSTOM_INCLUDE`):** LVGL allocated with plain `malloc()`, and `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048` serves every allocation below 2 KB from internal RAM. The whole widget tree (~76 KB, measured per caller on a bench unit) therefore sat in internal DMA-capable SRAM, and the UI added after shipped 0.9.1 (Settings -> Connect AI and the other new widgets and their draw buffers, ~2.3 KB) plus two Cloud bridge semaphores and 176 B of static data account for the ~2.8 KB lost since then. LVGL now allocates PSRAM-first with internal RAM as fallback.
+- **OpenClaw WebSocket buffers moved to PSRAM (`CONFIG_ESP_OPENCLAW_NODE_TRANSPORT_BUFFER_SIZE=4096`):** at 2048 B the rx and tx buffers were both internal while the node was enabled.
+- **QA gate (`tools/wg1200_qa_gate.py`, `tools/wg1200_qa_baseline.json`):** static check that the compiled `lv_mem.c` allocates PSRAM-first, floors recalibrated on two bench units (plain and AI-enabled), and the internal-SRAM watermark floor moved into the baseline file.
+<!-- RELEASE_SUMMARY_END -->
+
+---
+
 ## Local Web Console & REST API (`http://<gateway-ip>/`)
 
 Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.9.3`) over HTTP with mDNS discovery (`_weatherxm._tcp`), **Branding v1.2 Dark & Light themes**, real-time weather charts, microSD history management, bidirectional LCD ↔ Web unit synchronization, **AI Assistants & Cloud MCP proto-2 OAuth (Claude, ChatGPT, OpenClaw, Home Assistant, `/SKILL.md`, `/llms.txt`, Display Testbench)**, Meshtastic / MeshCore mesh configuration, radio safety guards, and live LoRa packet inspection.

@@ -1,0 +1,208 @@
+name: Release Assets, Screenshots & README Sync
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to update (e.g. v0.9.3)"
+        required: true
+        type: string
+      skip_firmware_build:
+        description: "Skip rebuilding fw_release_<tag>-open.bin if already attached"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-assets-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QEMU_VERSION: esp-develop-9.2.2-20261109
+  QEMU_TARBALL: qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+
+jobs:
+  build-screenshots-and-release:
+    name: Capture Web + QEMU LCD Screenshots, Update README & Attach to Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Resolve release tag
+        id: meta
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-$EVENT_TAG}"
+          if [ -z "$TAG" ]; then
+            echo "ERROR: Could not resolve release tag" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "Target release tag: $TAG"
+
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system deps (QEMU runtime libs + zip)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0 \
+            libusb-1.0-0 zip xz-utils
+
+      - name: Cache PlatformIO toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-wg1200-${{ hashFiles('platformio.ini', 'qemu_ui/platformio.ini') }}
+          restore-keys: |
+            pio-wg1200-
+
+      - name: Install PlatformIO & Playwright
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install platformio playwright pillow
+
+      - name: Cache & install Espressif ESP32-S3 QEMU
+        id: qemu-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/qemu-esp32
+          key: espressif-qemu-${{ env.QEMU_VERSION }}-linux-x86_64
+
+      - name: Download Espressif QEMU if not cached
+        if: steps.qemu-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/qemu-esp32
+          curl -fsSL "https://github.com/espressif/qemu/releases/download/${QEMU_VERSION}/${QEMU_TARBALL}" \
+            -o /tmp/qemu.tar.xz
+          tar -xJf /tmp/qemu.tar.xz -C ~/.local/qemu-esp32
+          rm -f /tmp/qemu.tar.xz
+
+      - name: Locate qemu-system-xtensa binary
+        id: qemu-bin
+        run: |
+          BIN=$(find ~/.local/qemu-esp32 -type f -name qemu-system-xtensa | head -n 1)
+          if [ -z "$BIN" ]; then
+            echo "ERROR: qemu-system-xtensa not found after extract" >&2
+            exit 1
+          fi
+          chmod +x "$BIN"
+          echo "path=$BIN" >> "$GITHUB_OUTPUT"
+          "$BIN" --version | head -n 2
+
+      - name: Capture 480x480 QEMU Virtual LCD screenshots
+        run: |
+          python3 tools/run_wg1200_qemu_ui.py \
+            --qemu "${{ steps.qemu-bin.outputs.path }}" \
+            --views splash,tiles,detailed,crypto,settings,tiles-imperial,alert-lowbat,wifi \
+            --out docs/images/qemu
+
+      - name: Capture v${{ steps.meta.outputs.version }} Web Console screenshots
+        run: |
+          python3 tools/render_web_screenshots.py \
+            --version "${{ steps.meta.outputs.version }}" \
+            --out docs/images/qemu
+
+      - name: Build clean Open Edition firmware (wg1200_open)
+        if: ${{ !inputs.skip_firmware_build }}
+        run: |
+          pio run -e wg1200_open
+          OPEN_BIN=$(ls -t releases/fw_release_*.bin | head -n 1)
+          cp "$OPEN_BIN" "/tmp/fw_release_${{ steps.meta.outputs.version }}-open.bin"
+
+      - name: Update root README.md & qemu_ui/README.md with latest release features
+        run: |
+          python3 tools/update_readme_release.py --version "${{ steps.meta.outputs.version }}"
+
+      - name: Package screenshots bundle & checksums
+        run: |
+          mkdir -p /tmp/release-upload
+          (cd docs/images/qemu && zip -q "/tmp/release-upload/wg1200-${{ steps.meta.outputs.tag }}-screenshots.zip" \
+            web_console_home.png web_console_openclaw.png web_console_history.png web_console_settings.png \
+            splash.png tiles.png detailed.png crypto.png settings.png tiles-imperial.png alert-lowbat.png wifi.png)
+          cp docs/images/qemu/web_console_home.png "/tmp/release-upload/wg1200-${{ steps.meta.outputs.tag }}-web-dashboard.png"
+          cp docs/images/qemu/tiles.png "/tmp/release-upload/wg1200-${{ steps.meta.outputs.tag }}-lcd-tiles.png"
+          if [ -f "/tmp/fw_release_${{ steps.meta.outputs.version }}-open.bin" ]; then
+            cp "/tmp/fw_release_${{ steps.meta.outputs.version }}-open.bin" /tmp/release-upload/
+          fi
+          (cd /tmp/release-upload && sha256sum * > SHA256SUMS.txt)
+          ls -lh /tmp/release-upload/
+
+      - name: Commit refreshed screenshots & README.md to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md qemu_ui/README.md docs/images/qemu/*.png
+          if git diff --cached --quiet; then
+            echo "No README or screenshot changes to commit."
+          else
+            git commit -m "docs(release): refresh ${{ steps.meta.outputs.tag }} Web & QEMU LCD screenshots and README [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Upload screenshots & assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ steps.meta.outputs.tag }}" /tmp/release-upload/* --clobber
+
+      - name: Append visual preview gallery to GitHub Release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PY'
+          import os, re, subprocess
+
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          raw = f"https://raw.githubusercontent.com/{repo}/main/docs/images/qemu"
+          start = "<!-- RELEASE_SCREENSHOTS_START -->"
+          end = "<!-- RELEASE_SCREENSHOTS_END -->"
+          gallery = f"""{start}
+          ### Screenshots (`{tag}` — Web Console & QEMU 480×480 LCD)
+
+          | Web Dashboard | AI & Agents | 24h History | System Settings |
+          | :---: | :---: | :---: | :---: |
+          | ![Dashboard]({raw}/web_console_home.png) | ![AI]({raw}/web_console_openclaw.png) | ![History]({raw}/web_console_history.png) | ![Settings]({raw}/web_console_settings.png) |
+
+          | LCD Tiles | LCD Detailed | LCD Rewards | LCD Settings |
+          | :---: | :---: | :---: | :---: |
+          | ![Tiles]({raw}/tiles.png) | ![Detailed]({raw}/detailed.png) | ![Rewards]({raw}/crypto.png) | ![LCD Settings]({raw}/settings.png) |
+
+          Full archive attached below: `wg1200-{tag}-screenshots.zip`
+          {end}"""
+          gallery = "\n".join(line[10:] if line.startswith("          ") else line for line in gallery.splitlines())
+
+          body = subprocess.check_output(
+              ["gh", "release", "view", tag, "--json", "body", "--jq", ".body"],
+              text=True,
+          )
+          if start in body and end in body:
+              new_body = re.sub(re.escape(start) + r".*?" + re.escape(end), gallery, body, flags=re.DOTALL)
+          else:
+              new_body = body.rstrip() + "\n\n" + gallery + "\n"
+
+          subprocess.run(["gh", "release", "edit", tag, "--notes", new_body], check=True)
+          print(f"Updated GitHub Release {tag} notes with screenshot gallery.")
+          PY
