@@ -71,6 +71,7 @@ jobs:
         with:
           path: |
             ~/.platformio
+            ~/.platformio_wg1200
             ~/.cache/pip
           key: pio-wg1200-${{ hashFiles('platformio.ini', 'qemu_ui/platformio.ini') }}
           restore-keys: |
