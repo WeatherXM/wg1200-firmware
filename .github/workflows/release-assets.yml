@@ -126,7 +126,7 @@ jobs:
       - name: Build clean Open Edition firmware (wg1200_open)
         if: ${{ !inputs.skip_firmware_build }}
         run: |
-          pio run -e wg1200_open
+          PLATFORMIO_CORE_DIR="$HOME/.platformio_wg1200" pio run -e wg1200_open
           OPEN_BIN=$(ls -t releases/fw_release_*.bin | head -n 1)
           cp "$OPEN_BIN" "/tmp/fw_release_${{ steps.meta.outputs.version }}-open.bin"
 
