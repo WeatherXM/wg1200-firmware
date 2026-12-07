@@ -1,6 +1,6 @@
 # WG1200 virtual LCD & Web Server Console (QEMU only)
 
-Runs the real WG1200 gateway 480x480 LCD UI and live `v0.9.3` HTTP Web Server
+Runs the real WG1200 gateway 480x480 LCD UI and live `v0.9.4` HTTP Web Server
 Console (`main/ws/web_server.cpp` over QEMU `openeth`) in Espressif's ESP32-S3
 QEMU, in a live window/browser or as PNG screenshots, without physical hardware.
 
@@ -63,7 +63,7 @@ Real, compiled unmodified by path from the firmware tree:
 | `../main/lv_port.c` | LVGL display / touch port, LVGL task, direct mode with two frame buffers |
 | `../main/units.cpp` | unit conversion, dew point, feels-like |
 | `../main/open_edition.cpp` | runtime `wxm_is_open_edition_mode()` (`EFUSE_BLK_KEY5 != 0`) |
-| `../main/ws/web_server.cpp` | live `v0.9.3` HTTP Web Server Console, `dashboard_html_gz.h`, `/status`, `/history`, `/live_trends`, `/api/v1/*`, `/api/v1/ai/*`, `/llms.txt`, `/SKILL.md` |
+| `../main/ws/web_server.cpp` | live `v0.9.4` HTTP Web Server Console, `dashboard_html_gz.h`, `/status`, `/history`, `/live_trends`, `/api/v1/*`, `/api/v1/ai/*`, `/llms.txt`, `/SKILL.md` |
 | `../main/ws/ws_fields.cpp`, `../main/uPlot.*.S` | telemetry field packs and embedded uPlot assets |
 | `../components/lvgl` | the vendored LVGL 8.3.1 |
 | `../main/include`, bsp / h3 / secure-cert headers | declarations only |
