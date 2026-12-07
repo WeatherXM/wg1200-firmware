@@ -21,6 +21,7 @@
 #include "credentials.h"
 #include "boot_guard.h"
 #include <string_view>
+#include <atomic>
 
 #ifdef CONFIG_CELLULAR_BACKUP
 #include "cellular.h"
@@ -73,6 +74,9 @@ TaskHandle_t _resp_waiting_task = NULL;
 
 /** Keep alive task */
 static TaskHandle_t _keep_alive_task_handle = NULL;
+
+/** Gate for the keepalive task: false until Tb::start(). Replaces vTaskSuspend()/vTaskResume(). */
+static std::atomic<bool> _keep_alive_enabled{false};
 
 /** Task stack */
 EXT_RAM_BSS_ATTR StackType_t _keep_alive_task_stack[TB_KEEPALIVE_TASK_SIZE] = {};
@@ -207,11 +211,10 @@ RetResult init()
 	{
 		ESP_LOGE(TAG, "Could not create TB keepalive task.");
 	}
-	else
-	{
-		// Start suspended
-		vTaskSuspend(_keep_alive_task_handle);
-	}
+	// The task parks itself on _keep_alive_enabled until Tb::start(). It must
+	// never be suspended from here: it is pinned to the other core and is
+	// already running, so vTaskSuspend() could freeze it while it holds the
+	// stdout/VFS lock and deadlock the next log line of this (boot) task.
 	_mqtt_status = MqttStatus::DISCONNECTED;
 	_last_status_changed_ts = 0;
 	return RET_OK;
@@ -269,7 +272,9 @@ RetResult start()
 		ESP_LOGE(TAG, "Task was not created.");
 		return RET_ERROR;
 	}
-	vTaskResume(_keep_alive_task_handle);
+	// Set the gate before notifying. The notification is retained if the task
+	// has not reached its wait yet, so the wake-up cannot be lost.
+	_keep_alive_enabled.store(true);
 	xTaskNotify(_keep_alive_task_handle, 1, eSetValueWithOverwrite);
 
 	return RET_OK;
@@ -779,6 +784,13 @@ uint32_t get_sec_since_status_change()
 ******************************************************************************/
 void keep_alive_task(void *data)
 {
+	// Park until Tb::start(), holding no locks (no logging before this point).
+	// Re-check the gate on every wake-up: other notifications may arrive first.
+	while(!_keep_alive_enabled.load())
+	{
+		xTaskNotifyWait(0, ULONG_MAX, NULL, portMAX_DELAY);
+	}
+
 	ESP_LOGI(TAG, "Keepalive task started");
 	bool was_running = false;
 	
