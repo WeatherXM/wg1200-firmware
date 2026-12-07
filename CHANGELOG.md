@@ -1,6 +1,16 @@
-# Changelog — WeatherXM WG1200 Firmware (D1 & D2)
+# Changelog - WG1200 plus Screenless WG1400 Firmware (Phase A)
 
-All notable changes to the open-source WeatherXM WG1200 firmware for D1 (`WS1001`) and D2 (`WS1300`) gateways.
+All notable changes to the WG1200 firmware to support D1, D2 and future screenless gateway (**WG1400**) running in conjunction with MeshCore KISS modem firmware.
+
+## [0.9.4] - 2026-12-07
+
+### Reliability & Boot-Deadlock Fix
+- **Fixed dual-core FreeRTOS boot-logo deadlock (`main/tb.cpp`, `main/state_sniffer.cpp`):** Replaced cross-core `vTaskSuspend()` / `vTaskResume()` on the ThingsBoard keepalive task and sniffer UI update task with an atomic gate + task notification so a Core 1 task can never be suspended while holding the `stdout` / VFS or LVGL mutex during boot.
+
+### Web Console Polish
+- **Honest empty chart:** Removed hard-coded sample curves when `/live_trends` is empty; renders axes with null series and *"Waiting for first readings from your station."*
+- **Header & mobile layout:** Single-line non-truncating IP header on desktop (`1440px`/`1280px`), clean 2-line wrap and zero horizontal overflow (`scrollWidth <= 390`) across all 6 tabs on mobile.
+- **Unified station status & controls:** Single `wxmStationState()` derivation across header, station card, and pairing accordion; renamed Cloud toggle to *"Share data with WeatherXM"*; API Docs *"Use Settings Tab"* now navigates directly to System settings.
 
 ## [0.9.3] - 2026-12-06
 
@@ -8,6 +18,7 @@ Includes the experimental 0.9.2 Web Console and AI changes; the previous stable 
 
 ### Web Console and touchscreen
 - Weather-first Home, Station & Radio Hub and a unified Control Center reorganize readings, station discovery, channel scanning, wind units and device settings. TFT and Web views share Branding v1.2 weather colors; the Web Console adds light/dark themes and the active tab title. The TFT rain footer shows daily rate and maximum.
+- Web Console polish: the Live Weather Trends chart no longer draws sample curves before the first reading; it shows empty axes and "Waiting for first readings from your station." The header subtitle reads `WeatherXM WG1200 · D1 · Open (locked) · <ip>`, never cuts off the IP, and wraps to two lines below 900 px; the firmware version moved to the tooltip, the sidebar and the System tab. The System toggle is now **Share data with WeatherXM**. One station state (No station, Listening for stations, Waiting for station, Live, Uplink paused, Check pairing) drives the header badge, health strip, station card and pairing panel, and RF Health shows "—" instead of "0%" until reception has been measured. The API Docs and My Station tabs no longer scroll sideways on phones, and the API Docs `/ota` button opens the firmware update card.
 - The AI Assistants tab separates connection methods with instant toggles. The Display Testbench previews layouts, chimes the buzzer, and pushes a live AI nowcast or custom prompt to the screen.
 
 ### AI connections

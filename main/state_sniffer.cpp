@@ -35,6 +35,7 @@
 #include "ws/include/ai_appliance.h"
 #include "public_api.h"
 #include "https_client.h"
+#include <atomic>
 
 namespace StateSniffer
 {
@@ -55,6 +56,9 @@ bool _initialized = false;
 
 /** UI monitor task handle */
 static TaskHandle_t _ui_update_task_handle = NULL;
+
+/** Pause gate for the UI update task. Replaces vTaskSuspend()/vTaskResume(). */
+static std::atomic<bool> _ui_update_paused{false};
 
 /** Last WS packet rendered */
 WsFields::FieldPack _last_valid_ws_pack = {};
@@ -912,7 +916,9 @@ void on_enter()
 	HttpsClient::init();
 
 	// setup_ui();
-	vTaskResume(_ui_update_task_handle);
+	_ui_update_paused.store(false);
+	if(_ui_update_task_handle != NULL)
+		xTaskNotifyGive(_ui_update_task_handle);
 }
 
 /******************************************************************************
@@ -940,8 +946,9 @@ void leave()
 	Wifi::disconnect();
 	Wifi::deinit();
 
-	if(_ui_update_task_handle != NULL)
-		vTaskSuspend(_ui_update_task_handle);
+	// Ask the UI task to park itself at the top of its loop. Suspending it from
+	// here could freeze it on the other core while it holds the UI/LVGL lock.
+	_ui_update_paused.store(true);
 
 	ESP_LOGW(TAG, "Done exiting sniffer.");
 }
@@ -1518,6 +1525,12 @@ void ui_update_task(void *data)
 {
 	while(1)
 	{
+		// Park here, holding no locks, while the state is not active
+		while(_ui_update_paused.load())
+		{
+			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+		}
+
 		if(!_initialized)
 		{
 			setup_ui();
