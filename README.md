@@ -5,7 +5,7 @@ This repository contains the open-source firmware for the **WeatherXM WG1200 Gat
 ### Documentation
 * **Custom / Community Firmware Guide:** [`CUSTOM_FIRMWARE.md`](CUSTOM_FIRMWARE.md) — build, customize, and flash Open Edition firmware.
 * **Community Firmware Unlock Plan:** [`docs/community-firmware-unlock.md`](docs/community-firmware-unlock.md) — authenticated owner unlock, signed chainloader, and [flasher.weatherxm.com](https://flasher.weatherxm.com).
-* **ESP32-S3 QEMU Virtual LCD & Web Console Simulator:** [`qemu_ui/README.md`](qemu_ui/README.md) — run the real WG1200 480×480 LVGL UI and `v0.9.4` Web Console in QEMU without hardware (`tools/run_wg1200_qemu_ui.py`).
+* **ESP32-S3 QEMU Virtual LCD & Web Console Simulator:** [`qemu_ui/README.md`](qemu_ui/README.md) — run the real WG1200 480×480 LVGL UI and `v0.9.6` Web Console in QEMU without hardware (`tools/run_wg1200_qemu_ui.py`).
 * **Communications Architecture & Timing Flow:** [`docs/communications_flow.md`](docs/communications_flow.md)
 * **SD Weather History & Aggregation:** [`docs/sd_weather_storage.md`](docs/sd_weather_storage.md)
 * **Pairing Lifecycle & WS1300 Flow:** [`docs/pairing_states.md`](docs/pairing_states.md) · [`docs/ws1300_pairing_flow.md`](docs/ws1300_pairing_flow.md)
@@ -15,54 +15,50 @@ This repository contains the open-source firmware for the **WeatherXM WG1200 Gat
 ---
 
 <!-- RELEASE_SUMMARY_START -->
-## What's New in `v0.9.4` (2026-12-07)
+## What's New in `v0.9.6` (2026-12-11)
 
-> **Latest Release:** [`v0.9.4`](https://github.com/WeatherXM/wg1200-firmware/releases/tag/v0.9.4) · **Web Flasher (signed builds):** [flasher.weatherxm.com](https://flasher.weatherxm.com) · **Full History:** [`CHANGELOG.md`](CHANGELOG.md)
+> **Latest Release:** [`v0.9.6`](https://github.com/WeatherXM/wg1200-firmware/releases/tag/v0.9.6) · **Web Flasher (signed builds):** [flasher.weatherxm.com](https://flasher.weatherxm.com) · **Full History:** [`CHANGELOG.md`](CHANGELOG.md)
 
-#### Reliability & Boot-Deadlock Fix
-- **Fixed dual-core FreeRTOS boot-logo deadlock (`main/tb.cpp`, `main/state_sniffer.cpp`):** Replaced cross-core `vTaskSuspend()` / `vTaskResume()` on the ThingsBoard keepalive task and sniffer UI update task with an atomic gate + task notification so a Core 1 task can never be suspended while holding the `stdout` / VFS or LVGL mutex during boot.
-
-#### Web Console Polish
-- **Honest empty chart:** Removed hard-coded sample curves when `/live_trends` is empty; renders axes with null series and *"Waiting for first readings from your station."*
-- **Header & mobile layout:** Single-line non-truncating IP header on desktop (`1440px`/`1280px`), clean 2-line wrap and zero horizontal overflow (`scrollWidth <= 390`) across all 6 tabs on mobile.
-- **Unified station status & controls:** Single `wxmStationState()` derivation across header, station card, and pairing accordion; renamed Cloud toggle to *"Share data with WeatherXM"*; API Docs *"Use Settings Tab"* now navigates directly to System settings.
+#### Cloud AI Bridge
+- **Fixed `display_draw_image` returning `device_offline` for every picture (`sdkconfig.wg1200_release`, `sdkconfig.wg1200_debug`, `sdkconfig.defaults`, `tools/wg1200_qa_gate.py`):** `CONFIG_MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH` is now off, and `CONFIG_MBEDTLS_DYNAMIC_BUFFER` is pinned off so the TLS buffers stay fixed at 16 KB in and 4 KB out. With it on, mbedTLS shrinks its I/O buffers after the TLS handshake to the smaller of the two content lengths. The firmware uses 16 KB in and 4 KB out, so the input buffer dropped to 4 KB and any TLS record larger than that failed with `-0x0087` (`requesting more data than fits`). The Cloud Bridge sends a request of more than about 4 KB as one larger record, so the WebSocket was dropped and reconnected on each picture, while small commands kept working. The same limit applied to every TLS connection the station makes. Cost: about 12 KB more PSRAM per open TLS connection. The QA gate now fails a build whose TLS input buffer can shrink below a full 16 KB record.
+- The v0.9.5 WebSocket header change stays in place, but it was not the cause of this failure.
 <!-- RELEASE_SUMMARY_END -->
 
 ---
 
 ## Local Web Console & REST API (`http://<gateway-ip>/`)
 
-Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.9.4`) over HTTP with mDNS discovery (`_weatherxm._tcp`), **Branding v1.2 Dark & Light themes**, real-time weather charts, microSD history management, bidirectional LCD ↔ Web unit synchronization, **AI Assistants & Cloud MCP proto-2 OAuth (Claude, ChatGPT, OpenClaw, Home Assistant, `/SKILL.md`, `/llms.txt`, Display Testbench)**, Meshtastic / MeshCore mesh configuration, radio safety guards, and live LoRa packet inspection.
+Every WG1200 gateway serves a built-in, gzip-compressed local web console (`v0.9.6`) over HTTP with mDNS discovery (`_weatherxm._tcp`), **Branding v1.2 Dark & Light themes**, real-time weather charts, microSD history management, bidirectional LCD ↔ Web unit synchronization, **AI Assistants & Cloud MCP proto-2 OAuth (Claude, ChatGPT, OpenClaw, Home Assistant, `/SKILL.md`, `/llms.txt`, Display Testbench)**, Meshtastic / MeshCore mesh configuration, radio safety guards, and live LoRa packet inspection.
 
-### Web Console Tabs (`v0.9.4` — WeatherXM Edition)
+### Web Console Tabs (`v0.9.6` — WeatherXM Edition)
 
 | 1. Live Dashboard | 2. AI & Agents (Cloud MCP / OpenClaw / HA) | 3. 24h History & SD Card | 4. System Settings & OTA |
 | :---: | :---: | :---: | :---: |
-| <a href="docs/images/qemu/web_console_home.png"><img src="docs/images/qemu/web_console_home.png" alt="Dashboard Tab (v0.9.4)" width="220"></a> | <a href="docs/images/qemu/web_console_openclaw.png"><img src="docs/images/qemu/web_console_openclaw.png" alt="AI & Agents Tab (v0.9.4)" width="220"></a> | <a href="docs/images/qemu/web_console_history.png"><img src="docs/images/qemu/web_console_history.png" alt="History & SD Card Tab (v0.9.4)" width="220"></a> | <a href="docs/images/qemu/web_console_settings.png"><img src="docs/images/qemu/web_console_settings.png" alt="System Settings Tab (v0.9.4)" width="220"></a> |
+| <a href="docs/images/qemu/web_console_home.png"><img src="docs/images/qemu/web_console_home.png" alt="Dashboard Tab (v0.9.6)" width="220"></a> | <a href="docs/images/qemu/web_console_openclaw.png"><img src="docs/images/qemu/web_console_openclaw.png" alt="AI & Agents Tab (v0.9.6)" width="220"></a> | <a href="docs/images/qemu/web_console_history.png"><img src="docs/images/qemu/web_console_history.png" alt="History & SD Card Tab (v0.9.6)" width="220"></a> | <a href="docs/images/qemu/web_console_settings.png"><img src="docs/images/qemu/web_console_settings.png" alt="System Settings Tab (v0.9.6)" width="220"></a> |
 | Weather-first Home, Live Weather hero, unified station status, daily rain accumulation, and 15-min live multi-axis trends. | Connected AI Assistants roster, Cloud MCP proto-2 OAuth, touchscreen `Settings → Connect AI` QR pairing, OpenClaw node, and Display Testbench. | 24-hour 5-min historical trends with hourly prevailing wind ribbon and microSD CSV management. | Share data with WeatherXM toggle, Wi-Fi OTA update, bidirectional Web ↔ LCD display units sync, and local storage diagnostics. |
 
 <details>
-<summary><strong>📸 Expand Full-Page Web Console Screenshots (v0.9.4)</strong></summary>
+<summary><strong>📸 Expand Full-Page Web Console Screenshots (v0.9.6)</strong></summary>
 <br>
 
 #### 1. Dashboard — Live Weather & 15-Minute Weather Trends
 <p align="center">
-  <img src="docs/images/qemu/web_console_home.png" alt="WG1200 Dashboard Tab (v0.9.4)" width="90%">
+  <img src="docs/images/qemu/web_console_home.png" alt="WG1200 Dashboard Tab (v0.9.6)" width="90%">
 </p>
 
 #### 2. AI & Agents — Connected AI Assistants, Cloud MCP, OpenClaw & Display Testbench
 <p align="center">
-  <img src="docs/images/qemu/web_console_openclaw.png" alt="WG1200 AI & Agents Tab (v0.9.4)" width="90%">
+  <img src="docs/images/qemu/web_console_openclaw.png" alt="WG1200 AI & Agents Tab (v0.9.6)" width="90%">
 </p>
 
 #### 3. History — 24-Hour Historical Weather Trends & microSD Management
 <p align="center">
-  <img src="docs/images/qemu/web_console_history.png" alt="WG1200 History Tab (v0.9.4)" width="90%">
+  <img src="docs/images/qemu/web_console_history.png" alt="WG1200 History Tab (v0.9.6)" width="90%">
 </p>
 
 #### 4. System Settings — Data Sharing, OTA, Units Sync & Local Storage
 <p align="center">
-  <img src="docs/images/qemu/web_console_settings.png" alt="WG1200 System Settings Tab (v0.9.4)" width="90%">
+  <img src="docs/images/qemu/web_console_settings.png" alt="WG1200 System Settings Tab (v0.9.6)" width="90%">
 </p>
 
 </details>
