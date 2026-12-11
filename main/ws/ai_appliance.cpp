@@ -700,7 +700,12 @@ cJSON *action_weather_read() {
     }
     float precip_daily_mm = WsData::get_daily_precip();
 
-    cJSON_AddNumberToObject(root, "timestamp", has_pack ? (double)pack.ts : (double)time(NULL));
+    // pack.ts stays 0 only while the gateway clock is not set yet; say so instead of 1970.
+    if (has_pack && pack.ts == 0) {
+        cJSON_AddNullToObject(root, "timestamp");
+    } else {
+        cJSON_AddNumberToObject(root, "timestamp", has_pack ? (double)pack.ts : (double)time(NULL));
+    }
     cJSON_AddBoolToObject(root, "has_weather", has_pack && std::isfinite(raw_temp));
 
     // Canonical SI / Metric fields for AI agents & MCP tools

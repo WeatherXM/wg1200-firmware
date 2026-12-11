@@ -60,3 +60,40 @@ if(CONFIG_SPIRAM_FETCH_INSTRUCTIONS AND CONFIG_SPIRAM_RODATA)
     set_property(TARGET ${ws_client_lib} PROPERTY SOURCES "${ws_client_gen}")
     message(STATUS "esp_websocket_client: PSRAM task-stack source -> ${ws_client_gen}")
 endif()
+
+# ------------------------------------------------------------------------------
+# A WebSocket frame header that arrives in a still-incomplete TLS record must not
+# drop the connection (large Cloud Bridge frames, e.g. display.draw_image).
+# ESP-IDF's transport_ws.c treats that 0-byte read as fatal; the patched copy
+# waits for the caller's timeout instead. Same build-local swap as above: the
+# ESP-IDF tree is never modified, and a failed patch fails the build.
+# ------------------------------------------------------------------------------
+if(CONFIG_WS_TRANSPORT)
+    idf_component_get_property(tcp_transport_dir tcp_transport COMPONENT_DIR)
+    idf_component_get_property(tcp_transport_lib tcp_transport COMPONENT_LIB)
+    set(ws_header_patch "${CMAKE_CURRENT_LIST_DIR}/tools/ws_header_wantread_patch.py")
+    set(ws_header_src "${tcp_transport_dir}/transport_ws.c")
+    set(ws_header_gen "${CMAKE_BINARY_DIR}/wg1200_patched/transport_ws.c")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ws_header_patch}" "${ws_header_src}")
+    execute_process(COMMAND "${PYTHON}" "${ws_header_patch}" "${ws_header_src}" "${ws_header_gen}"
+                    RESULT_VARIABLE ws_header_patch_result)
+    if(NOT ws_header_patch_result EQUAL 0)
+        message(FATAL_ERROR "transport_ws WebSocket header WANT_READ patch failed; refusing to build a Cloud Bridge that drops on large frames")
+    endif()
+    get_target_property(tcp_transport_orig_sources ${tcp_transport_lib} SOURCES)
+    set(tcp_transport_new_sources "")
+    set(ws_header_swapped 0)
+    foreach(tcp_transport_source IN LISTS tcp_transport_orig_sources)
+        if("${tcp_transport_source}" MATCHES "(^|/)transport_ws\\.c$")
+            list(APPEND tcp_transport_new_sources "${ws_header_gen}")
+            math(EXPR ws_header_swapped "${ws_header_swapped} + 1")
+        else()
+            list(APPEND tcp_transport_new_sources "${tcp_transport_source}")
+        endif()
+    endforeach()
+    if(NOT ws_header_swapped EQUAL 1)
+        message(FATAL_ERROR "Unexpected tcp_transport sources (transport_ws.c matched ${ws_header_swapped} times): ${tcp_transport_orig_sources}")
+    endif()
+    set_property(TARGET ${tcp_transport_lib} PROPERTY SOURCES "${tcp_transport_new_sources}")
+    message(STATUS "tcp_transport: WebSocket header WANT_READ source -> ${ws_header_gen}")
+endif()

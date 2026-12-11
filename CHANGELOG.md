@@ -2,6 +2,18 @@
 
 All notable changes to the WG1200 firmware to support D1, D2 and future screenless gateway (**WG1400**) running in conjunction with MeshCore KISS modem firmware.
 
+## [0.9.6] - 2026-12-11
+
+### Cloud AI Bridge
+- **Fixed `display_draw_image` returning `device_offline` for every picture (`sdkconfig.wg1200_release`, `sdkconfig.wg1200_debug`, `sdkconfig.defaults`, `tools/wg1200_qa_gate.py`):** `CONFIG_MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH` is now off, and `CONFIG_MBEDTLS_DYNAMIC_BUFFER` is pinned off so the TLS buffers stay fixed at 16 KB in and 4 KB out. With it on, mbedTLS shrinks its I/O buffers after the TLS handshake to the smaller of the two content lengths. The firmware uses 16 KB in and 4 KB out, so the input buffer dropped to 4 KB and any TLS record larger than that failed with `-0x0087` (`requesting more data than fits`). The Cloud Bridge sends a request of more than about 4 KB as one larger record, so the WebSocket was dropped and reconnected on each picture, while small commands kept working. The same limit applied to every TLS connection the station makes. Cost: about 12 KB more PSRAM per open TLS connection. The QA gate now fails a build whose TLS input buffer can shrink below a full 16 KB record.
+- The v0.9.5 WebSocket header change stays in place, but it was not the cause of this failure.
+
+## [0.9.5] - 2026-12-11
+
+### Cloud AI Bridge
+- **Fixed the station going offline when an AI assistant sends a picture (`CMakeLists.txt`, `tools/ws_header_wantread_patch.py`):** a large Cloud Bridge request (a `display.draw_image` JPEG of about 30 KB) reaches the station in 16 KB TLS records. ESP-IDF's WebSocket transport treated "the record carrying the frame header has not fully arrived yet" as a fatal read error, so the WebSocket was aborted and every following call returned `device_offline` until it reconnected. The build now swaps in a patched `transport_ws.c` that waits for the rest of the header until the network timeout has really elapsed. Small requests were never affected.
+- **`weather.read` no longer reports `timestamp: 0` (`main/state_sniffer.cpp`, `main/ws/ai_appliance.cpp`):** a reading received before the gateway clock was set, from a station that sends no timestamp of its own, was kept with timestamp 0. It is now reported with the time it was received once the clock is valid, and as `null` until then.
+
 ## [0.9.4] - 2026-12-07
 
 ### Reliability & Boot-Deadlock Fix

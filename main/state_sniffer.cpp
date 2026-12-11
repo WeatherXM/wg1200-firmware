@@ -1395,6 +1395,18 @@ bool get_latest_weather_pack(WsFields::FieldPack* field_pack)
 		}
 	}
 	memcpy(field_pack, &_last_valid_ws_pack, sizeof(WsFields::FieldPack));
+	// A packet decoded before the gateway clock was set (and from a station that sends no
+	// timestamp of its own) is kept for display with ts == 0. Once the clock is valid,
+	// report when it was received instead of the Unix epoch.
+	if(field_pack->ts == 0 && DatetimeRtc::cur_time_valid())
+	{
+		u32 age_sec = Utils::get_tick_sec() - _last_valid_ws_data_ticks_ts_sec;
+		time_t now = time(NULL);
+		if((time_t)age_sec < now)
+		{
+			field_pack->ts = (u32)(now - (time_t)age_sec);
+		}
+	}
 	return true;
 }
 
